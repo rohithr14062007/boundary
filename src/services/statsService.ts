@@ -5,57 +5,62 @@ export class StatsService {
    * Calculates points table for a tournament given its teams and completed matches
    */
   static calculatePointsTable(teams: Team[], matches: Match[]): PointsTableRow[] {
+    const normalizeKey = (t: Team) => (t.name || t.id).trim().toLowerCase();
     const tableMap: Record<string, PointsTableRow> = {};
 
-    teams.forEach((team) => {
-      tableMap[team.id] = {
-        teamId: team.id,
-        teamName: team.name,
-        shortName: team.shortName,
-        color: team.color,
-        played: 0,
-        won: 0,
-        lost: 0,
-        tied: 0,
-        noResult: 0,
-        points: 0,
-        netRunRate: 0,
-        runsScored: 0,
-        oversFaced: 0,
-        runsConceded: 0,
-        oversBowled: 0,
-      };
-    });
+    const ensureTeamRow = (team: Team) => {
+      const key = normalizeKey(team);
+      if (!tableMap[key]) {
+        tableMap[key] = {
+          teamId: team.id,
+          teamName: team.name,
+          shortName: team.shortName,
+          color: team.color,
+          played: 0,
+          won: 0,
+          lost: 0,
+          tied: 0,
+          noResult: 0,
+          points: 0,
+          netRunRate: 0,
+          runsScored: 0,
+          oversFaced: 0,
+          runsConceded: 0,
+          oversBowled: 0,
+        };
+      }
+      return tableMap[key];
+    };
+
+    teams.forEach(ensureTeamRow);
 
     matches.forEach((match) => {
       if (match.status !== 'COMPLETED' && match.status !== 'TIED') return;
 
-      const team1Id = match.team1.id;
-      const team2Id = match.team2.id;
+      const t1Row = ensureTeamRow(match.team1);
+      const t2Row = ensureTeamRow(match.team2);
 
-      if (!tableMap[team1Id] || !tableMap[team2Id]) return;
-
-      tableMap[team1Id].played += 1;
-      tableMap[team2Id].played += 1;
+      t1Row.played += 1;
+      t2Row.played += 1;
 
       if (match.winType === 'DRAW') {
-        tableMap[team1Id].noResult += 1;
-        tableMap[team2Id].noResult += 1;
-        tableMap[team1Id].points += 1;
-        tableMap[team2Id].points += 1;
+        t1Row.noResult += 1;
+        t2Row.noResult += 1;
+        t1Row.points += 1;
+        t2Row.points += 1;
       } else if (match.status === 'TIED' || match.winType === 'TIE') {
-        tableMap[team1Id].tied += 1;
-        tableMap[team2Id].tied += 1;
-        tableMap[team1Id].points += 1;
-        tableMap[team2Id].points += 1;
-      } else if (match.winnerTeamId === team1Id) {
-        tableMap[team1Id].won += 1;
-        tableMap[team1Id].points += 2;
-        tableMap[team2Id].lost += 1;
-      } else if (match.winnerTeamId === team2Id) {
-        tableMap[team2Id].won += 1;
-        tableMap[team2Id].points += 2;
-        tableMap[team1Id].lost += 1;
+        t1Row.tied += 1;
+        t2Row.tied += 1;
+        t1Row.points += 1;
+        t2Row.points += 1;
+      } else if (match.winnerTeamId === match.team1.id) {
+        t1Row.won += 1;
+        t1Row.points += 2;
+        t2Row.lost += 1;
+      } else if (match.winnerTeamId === match.team2.id) {
+        t2Row.won += 1;
+        t2Row.points += 2;
+        t1Row.lost += 1;
       }
 
       // Net Run Rate calculations (limited-overs formats only)
@@ -65,7 +70,7 @@ export class StatsService {
         const bpo = match.rules?.ballsPerOver || 6;
 
         // Team 1 batted first or second?
-        const t1BattedFirst = inn1.battingTeamId === team1Id;
+        const t1BattedFirst = inn1.battingTeamId === match.team1.id;
         const t1Inn = t1BattedFirst ? inn1 : inn2;
         const t2Inn = t1BattedFirst ? inn2 : inn1;
 
@@ -78,15 +83,15 @@ export class StatsService {
         const t2OversFaced =
           t2Inn.totalWickets >= t2MaxWickets ? t2Inn.totalOvers : t2Inn.legalBalls / bpo;
 
-        tableMap[team1Id].runsScored += t1Inn.totalRuns;
-        tableMap[team1Id].oversFaced += t1OversFaced;
-        tableMap[team1Id].runsConceded += t2Inn.totalRuns;
-        tableMap[team1Id].oversBowled += t2OversFaced;
+        t1Row.runsScored += t1Inn.totalRuns;
+        t1Row.oversFaced += t1OversFaced;
+        t1Row.runsConceded += t2Inn.totalRuns;
+        t1Row.oversBowled += t2OversFaced;
 
-        tableMap[team2Id].runsScored += t2Inn.totalRuns;
-        tableMap[team2Id].oversFaced += t2OversFaced;
-        tableMap[team2Id].runsConceded += t1Inn.totalRuns;
-        tableMap[team2Id].oversBowled += t1OversFaced;
+        t2Row.runsScored += t2Inn.totalRuns;
+        t2Row.oversFaced += t2OversFaced;
+        t2Row.runsConceded += t1Inn.totalRuns;
+        t2Row.oversBowled += t1OversFaced;
       }
     });
 
@@ -109,28 +114,39 @@ export class StatsService {
   }
 
   /**
-   * Aggregate top run scorers across matches
+   * Aggregate top run scorers across matches (deduped cleanly without double-counting)
    */
   static getTopRunScorers(matches: Match[]): Array<BatterStats & { teamName: string; matches: number }> {
     const batterMap: Record<string, BatterStats & { teamName: string; matches: number }> = {};
 
     matches.forEach((match) => {
+      const seenMatchBatters = new Set<string>();
       match.innings.forEach((inn) => {
         const team = inn.battingTeamId === match.team1.id ? match.team1 : match.team2;
         Object.values(inn.batters).forEach((b) => {
-          if (!batterMap[b.playerId]) {
-            batterMap[b.playerId] = {
+          if (b.balls === 0 && b.runs === 0 && !b.isOut) return;
+          const key = `${b.name.trim().toLowerCase()}__${team.shortName.trim().toLowerCase()}`;
+          if (!batterMap[key]) {
+            batterMap[key] = {
               ...b,
+              runs: 0,
+              balls: 0,
+              fours: 0,
+              sixes: 0,
+              strikeRate: 0,
               teamName: team.shortName,
               matches: 0,
             };
           }
-          const existing = batterMap[b.playerId];
+          const existing = batterMap[key];
           existing.runs += b.runs;
           existing.balls += b.balls;
           existing.fours += b.fours;
           existing.sixes += b.sixes;
-          existing.matches += 1;
+          if (!seenMatchBatters.has(key)) {
+            existing.matches += 1;
+            seenMatchBatters.add(key);
+          }
           existing.strikeRate =
             existing.balls > 0
               ? Number(((existing.runs / existing.balls) * 100).toFixed(1))
@@ -140,35 +156,48 @@ export class StatsService {
     });
 
     return Object.values(batterMap)
-      .sort((a, b) => b.runs - a.runs)
+      .sort((a, b) => b.runs - a.runs || b.strikeRate - a.strikeRate)
       .slice(0, 10);
   }
 
   /**
-   * Aggregate top wicket takers across matches
+   * Aggregate top wicket takers across matches (deduped cleanly without double-counting)
    */
   static getTopWicketTakers(matches: Match[]): Array<BowlerStats & { teamName: string; matches: number }> {
     const bowlerMap: Record<string, BowlerStats & { teamName: string; matches: number }> = {};
 
     matches.forEach((match) => {
+      const seenMatchBowlers = new Set<string>();
+      const bpo = match.rules?.ballsPerOver || 6;
       match.innings.forEach((inn) => {
         const team = inn.bowlingTeamId === match.team1.id ? match.team1 : match.team2;
         Object.values(inn.bowlers).forEach((bowler) => {
-          if (!bowlerMap[bowler.playerId]) {
-            bowlerMap[bowler.playerId] = {
+          if (bowler.ballsBowled === 0 && bowler.runsConceded === 0 && bowler.wickets === 0) return;
+          const key = `${bowler.name.trim().toLowerCase()}__${team.shortName.trim().toLowerCase()}`;
+          if (!bowlerMap[key]) {
+            bowlerMap[key] = {
               ...bowler,
+              wickets: 0,
+              ballsBowled: 0,
+              runsConceded: 0,
+              maidens: 0,
+              overs: 0,
+              economy: 0,
               teamName: team.shortName,
               matches: 0,
             };
           }
-          const existing = bowlerMap[bowler.playerId];
+          const existing = bowlerMap[key];
           existing.wickets += bowler.wickets;
           existing.ballsBowled += bowler.ballsBowled;
           existing.runsConceded += bowler.runsConceded;
           existing.maidens += bowler.maidens;
-          existing.matches += 1;
-          const overs = Math.floor(existing.ballsBowled / 6) + (existing.ballsBowled % 6) / 6;
-          existing.overs = Number(`${Math.floor(existing.ballsBowled / 6)}.${existing.ballsBowled % 6}`);
+          if (!seenMatchBowlers.has(key)) {
+            existing.matches += 1;
+            seenMatchBowlers.add(key);
+          }
+          const overs = Math.floor(existing.ballsBowled / bpo) + (existing.ballsBowled % bpo) / bpo;
+          existing.overs = Number(`${Math.floor(existing.ballsBowled / bpo)}.${existing.ballsBowled % bpo}`);
           existing.economy =
             overs > 0 ? Number((existing.runsConceded / overs).toFixed(2)) : 0;
         });

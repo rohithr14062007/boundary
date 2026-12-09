@@ -11,14 +11,15 @@ import {
 import { ThemeColors, SPACING, RADIUS, SHADOWS } from '../constants/theme';
 import { useTheme } from '../constants/ThemeContext';
 import { Header } from '../components/Header';
+import { MatchCard } from '../components/MatchCard';
 import { Match, Team } from '../types';
 import { DatabaseService } from '../database/database';
 import { createSampleLiveMatch, DEMO_TOURNAMENT } from '../services/demoData';
-import { CricketScoringEngine } from '../scoring/scoringEngine';
 import { confirmAction, showMessage } from '../utils/alerts';
 import { Ionicons } from '@expo/vector-icons';
 
 interface HomeScreenProps {
+  refreshTrigger?: number;
   onNewMatch: () => void;
   onOpenMatch: (matchId: string) => void;
   onOpenTournament: (tournamentId: string) => void;
@@ -26,6 +27,7 @@ interface HomeScreenProps {
 }
 
 export const HomeScreen: React.FC<HomeScreenProps> = ({
+  refreshTrigger = 0,
   onNewMatch,
   onOpenMatch,
   onOpenTournament,
@@ -48,7 +50,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [refreshTrigger]);
 
   const handleRefresh = async () => {
     setRefreshing(true);
@@ -253,146 +255,14 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
             </TouchableOpacity>
           </View>
         ) : (
-          filteredMatches.map((m) => {
-            const inn1 = m.innings[0];
-            const inn2 = m.innings[1];
-            const bpo = m.rules?.ballsPerOver || 6;
-            const team1Inn = m.innings.find((i) => i.battingTeamId === m.team1.id);
-            const team2Inn = m.innings.find((i) => i.battingTeamId === m.team2.id);
-            const isLive = m.status === 'LIVE' || m.status === 'INNINGS_BREAK';
-            const isDraft = m.status === 'UPCOMING';
-
-            return (
-              <TouchableOpacity
-                key={m.id}
-                style={[styles.matchCard, SHADOWS.card]}
-                onPress={() => onOpenMatch(m.id)}
-                activeOpacity={0.8}
-              >
-                {/* Header */}
-                <View style={styles.matchCardHeader}>
-                  <View style={styles.matchMetaLeft}>
-                    <Text
-                      style={[
-                        styles.formatBadge,
-                        { color: theme.primary, backgroundColor: theme.surface },
-                      ]}
-                    >
-                      {m.format === '100BALL' ? '100B' : m.format}
-                    </Text>
-                    <Text style={[styles.matchTitleText, { color: theme.textPrimary }]} numberOfLines={1}>
-                      {m.title}
-                    </Text>
-                  </View>
-
-                  <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                    <View
-                      style={[
-                        styles.statusBadge,
-                        isLive
-                          ? { backgroundColor: theme.wicketRedMuted }
-                          : { backgroundColor: theme.surface },
-                      ]}
-                    >
-                      {isLive && (
-                        <View style={[styles.pulseLiveDot, { backgroundColor: theme.wicketRed }]} />
-                      )}
-                      <Text
-                        style={[
-                          styles.statusBadgeText,
-                          { color: isLive ? theme.wicketRed : isDraft ? theme.primary : theme.textTertiary },
-                        ]}
-                      >
-                        {isDraft ? 'DRAFT' : m.status}
-                      </Text>
-                    </View>
-                    <TouchableOpacity
-                      onPress={(e) => {
-                        e.stopPropagation?.();
-                        handleDeleteMatch(m);
-                      }}
-                      style={{ padding: 4 }}
-                    >
-                      <Ionicons name="trash-outline" size={16} color={theme.textTertiary} />
-                    </TouchableOpacity>
-                  </View>
-                </View>
-
-                {/* Team 1 Score */}
-                <View style={styles.teamScoreRow}>
-                  <View style={styles.teamInfoCol}>
-                    <Text style={styles.teamEmojiSmall}>{m.team1.logoEmoji || '🏏'}</Text>
-                    <View style={[styles.teamColorIndicator, { backgroundColor: m.team1.color }]} />
-                    <Text style={styles.teamNameLabel} numberOfLines={1}>{m.team1.name}</Text>
-                  </View>
-                  {team1Inn ? (
-                    <Text style={styles.scoreNumberText}>
-                      {team1Inn.totalRuns}/{team1Inn.totalWickets}{' '}
-                      <Text style={styles.oversSubText}>
-                        ({CricketScoringEngine.formatOvers(team1Inn.legalBalls, bpo)} ov)
-                      </Text>
-                    </Text>
-                  ) : (
-                    <Text style={styles.yetToBatText}>Yet to bat</Text>
-                  )}
-                </View>
-
-                {/* Team 2 Score */}
-                <View style={styles.teamScoreRow}>
-                  <View style={styles.teamInfoCol}>
-                    <Text style={styles.teamEmojiSmall}>{m.team2.logoEmoji || '🏏'}</Text>
-                    <View style={[styles.teamColorIndicator, { backgroundColor: m.team2.color }]} />
-                    <Text style={styles.teamNameLabel} numberOfLines={1}>{m.team2.name}</Text>
-                  </View>
-                  {team2Inn ? (
-                    <Text style={styles.scoreNumberText}>
-                      {team2Inn.totalRuns}/{team2Inn.totalWickets}{' '}
-                      <Text style={styles.oversSubText}>
-                        ({CricketScoringEngine.formatOvers(team2Inn.legalBalls, bpo)} ov)
-                      </Text>
-                    </Text>
-                  ) : (
-                    <Text style={styles.yetToBatText}>Yet to bat</Text>
-                  )}
-                </View>
-
-                {/* Footer Outcome */}
-                <View style={styles.matchCardFooter}>
-                  {isDraft ? (
-                    <Text style={[styles.liveNoticeText, { color: theme.primary }]}>
-                      📝 Saved draft — tap to resume scoring
-                    </Text>
-                  ) : isLive ? (
-                    <Text style={styles.liveNoticeText}>
-                      {inn2 && inn2.targetRuns
-                        ? `Target: ${inn2.targetRuns} • Need ${Math.max(0, inn2.targetRuns - inn2.totalRuns)} runs${m.format !== 'TEST' ? ` off ${Math.max(0, m.totalOvers * bpo - inn2.legalBalls)}b` : ''}`
-                        : `${inn1?.battingTeamId === m.team1.id ? m.team1.name : m.team2.name} batting first`}
-                    </Text>
-                  ) : (
-                    <Text style={styles.resultSummaryText}>
-                      {m.winType === 'DRAW' ? '🤝 Match Drawn' : (
-                        <>
-                          🏆{' '}
-                          {m.winnerTeamId === m.team1.id
-                            ? `${m.team1.name} won`
-                            : m.winnerTeamId === m.team2.id
-                            ? `${m.team2.name} won`
-                            : 'Match Tied'}
-                          {m.winType === 'INNINGS_AND_RUNS' && m.winMargin
-                            ? ` by an innings & ${m.winMargin} runs`
-                            : m.winType === 'SUPER_OVER'
-                            ? ' (Super Over)'
-                            : m.winMargin
-                            ? ` by ${m.winMargin} ${m.winType?.toLowerCase()}`
-                            : ''}
-                        </>
-                      )}
-                    </Text>
-                  )}
-                </View>
-              </TouchableOpacity>
-            );
-          })
+          filteredMatches.map((m) => (
+            <MatchCard
+              key={m.id}
+              match={m}
+              onPress={() => onOpenMatch(m.id)}
+              onDelete={() => handleDeleteMatch(m)}
+            />
+          ))
         )}
 
         <View style={{ height: 40 }} />

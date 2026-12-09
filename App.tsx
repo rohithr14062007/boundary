@@ -11,6 +11,7 @@ import { COLORS, SPACING } from './src/constants/theme';
 import { ThemeProvider, useTheme } from './src/constants/ThemeContext';
 import { DatabaseService } from './src/database/database';
 import { HomeScreen } from './src/screens/HomeScreen';
+import { MatchesScreen } from './src/screens/MatchesScreen';
 import { NewMatchScreen } from './src/screens/NewMatchScreen';
 import { LiveScoringScreen } from './src/screens/LiveScoringScreen';
 import { ScorecardDetailScreen } from './src/screens/ScorecardDetailScreen';
@@ -37,6 +38,7 @@ function AppContent() {
   const [currentScreen, setCurrentScreen] = useState<Screen>('MAIN_TAB');
   const [activeMatch, setActiveMatch] = useState<Match | null>(null);
   const [isDbReady, setIsDbReady] = useState(false);
+  const [refreshTrigger, setRefreshTrigger] = useState(0);
 
   useEffect(() => {
     async function setup() {
@@ -49,9 +51,24 @@ function AppContent() {
   const handleOpenMatch = async (matchId: string) => {
     const loaded = await DatabaseService.getMatch(matchId);
     if (loaded) {
-      setActiveMatch(loaded);
+      if (loaded.status === 'UPCOMING') {
+        const started: Match = {
+          ...loaded,
+          status: 'LIVE',
+          updatedAt: new Date().toISOString(),
+        };
+        await DatabaseService.saveMatch(started);
+        setActiveMatch(started);
+      } else {
+        setActiveMatch(loaded);
+      }
       setCurrentScreen('LIVE_SCORING');
     }
+  };
+
+  const handleReturnToTabs = () => {
+    setRefreshTrigger((n) => n + 1);
+    setCurrentScreen('MAIN_TAB');
   };
 
   const handleMatchCreated = (newMatch: Match) => {
@@ -99,7 +116,7 @@ function AppContent() {
         {/* Render Current Screen */}
         {currentScreen === 'NEW_MATCH' && (
           <NewMatchScreen
-            onBack={() => setCurrentScreen('MAIN_TAB')}
+            onBack={handleReturnToTabs}
             onMatchCreated={handleMatchCreated}
           />
         )}
@@ -107,7 +124,7 @@ function AppContent() {
         {currentScreen === 'LIVE_SCORING' && activeMatch && (
           <LiveScoringScreen
             match={activeMatch}
-            onBack={() => setCurrentScreen('MAIN_TAB')}
+            onBack={handleReturnToTabs}
             onOpenDetailedScorecard={handleOpenDetailedScorecard}
           />
         )}
@@ -123,6 +140,7 @@ function AppContent() {
           <View style={styles.tabContent}>
             {currentTab === 'HOME' && (
               <HomeScreen
+                refreshTrigger={refreshTrigger}
                 onNewMatch={() => setCurrentScreen('NEW_MATCH')}
                 onOpenMatch={handleOpenMatch}
                 onOpenTournament={() => setCurrentTab('TOURNAMENTS')}
@@ -131,22 +149,27 @@ function AppContent() {
             )}
 
             {currentTab === 'MATCHES' && (
-              <HomeScreen
+              <MatchesScreen
+                refreshTrigger={refreshTrigger}
                 onNewMatch={() => setCurrentScreen('NEW_MATCH')}
                 onOpenMatch={handleOpenMatch}
-                onOpenTournament={() => setCurrentTab('TOURNAMENTS')}
-                onOpenSettings={() => setCurrentTab('SETTINGS')}
               />
             )}
 
             {currentTab === 'TOURNAMENTS' && (
-              <TournamentsScreen onOpenMatch={handleOpenMatch} />
+              <TournamentsScreen
+                refreshTrigger={refreshTrigger}
+                onOpenMatch={handleOpenMatch}
+              />
             )}
 
             {currentTab === 'SETTINGS' && (
               <SettingsScreen
                 onBack={() => setCurrentTab('HOME')}
-                onDataReset={() => setCurrentTab('HOME')}
+                onDataReset={() => {
+                  setRefreshTrigger((n) => n + 1);
+                  setCurrentTab('HOME');
+                }}
               />
             )}
           </View>

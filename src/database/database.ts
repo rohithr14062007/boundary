@@ -446,6 +446,21 @@ export class DatabaseService {
   }
 
   /**
+   * Delete a saved tournament record
+   */
+  static async deleteTournament(id: string): Promise<void> {
+    memoryStore.tournaments.delete(id);
+    persistWebStore();
+    if (!sqliteDb) return;
+
+    try {
+      await sqliteDb.runAsync('DELETE FROM tournaments WHERE id = ?', [id]);
+    } catch (error) {
+      console.error('[Database] Failed to delete tournament:', error);
+    }
+  }
+
+  /**
    * Save custom team
    */
   static async saveCustomTeam(team: Team): Promise<void> {

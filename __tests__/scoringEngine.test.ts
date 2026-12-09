@@ -629,4 +629,21 @@ describe('CricketScoringEngine Unit Tests', () => {
     expect(miRow?.points).toBe(1); // 0 + 1 for draw
     expect(cskRow?.oversFaced).toBe(20); // All-out counts full 20 overs, not 5
   });
+
+  test('StatsService leaders aggregate exact runs and wickets without 2x double counting', () => {
+    const m = createSampleLiveMatch();
+    const scorers = StatsService.getTopRunScorers([m]);
+    const topBatter = Object.values(m.innings[0].batters)[0];
+    const foundBatter = scorers.find((s) => s.name === topBatter.name);
+    expect(foundBatter?.runs).toBe(topBatter.runs);
+    expect(foundBatter?.balls).toBe(topBatter.balls);
+    expect(foundBatter?.matches).toBe(1);
+
+    const bowlers = StatsService.getTopWicketTakers([m]);
+    const topBowler = Object.values(m.innings[0].bowlers)[0];
+    const foundBowler = bowlers.find((bw) => bw.name === topBowler.name);
+    expect(foundBowler?.wickets).toBe(topBowler.wickets);
+    expect(foundBowler?.ballsBowled).toBe(topBowler.ballsBowled);
+    expect(foundBowler?.matches).toBe(1);
+  });
 });
