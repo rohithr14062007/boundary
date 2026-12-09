@@ -7,7 +7,8 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS } from '../constants/theme';
+import { useTheme } from '../constants/ThemeContext';
 import { InningsState, Team, Player } from '../types';
 import { CricketScoringEngine } from '../scoring/scoringEngine';
 
@@ -15,7 +16,15 @@ interface InningsBreakModalProps {
   visible: boolean;
   firstInnings: InningsState;
   battingTeam1: Team;
-  bowlingTeam2: Team; // team batting second
+  bowlingTeam2: Team; // team scheduled to bat next (unless follow-on enforced)
+  ballsPerOver?: number;
+  inningsNumberLabel?: string;
+  targetLabelOverride?: string;
+  targetValueOverride?: string;
+  subtextOverride?: string;
+  ctaLabelOverride?: string;
+  canFollowOn?: boolean;
+  onEnforceFollowOn?: (openingStrikerId: string, openingNonStrikerId: string, openingBowlerId: string) => void;
   onStartSecondInnings: (openingStrikerId: string, openingNonStrikerId: string, openingBowlerId: string) => void;
 }
 
@@ -24,10 +33,21 @@ export const InningsBreakModal: React.FC<InningsBreakModalProps> = ({
   firstInnings,
   battingTeam1,
   bowlingTeam2,
+  ballsPerOver = 6,
+  inningsNumberLabel,
+  targetLabelOverride,
+  targetValueOverride,
+  subtextOverride,
+  ctaLabelOverride,
+  canFollowOn = false,
+  onEnforceFollowOn,
   onStartSecondInnings,
 }) => {
+  const { colors: COLORS } = useTheme();
+  const styles = React.useMemo(() => createStyles(COLORS), [COLORS]);
+
   const target = firstInnings.totalRuns + 1;
-  const oversStr = CricketScoringEngine.formatOvers(firstInnings.legalBalls);
+  const oversStr = CricketScoringEngine.formatOvers(firstInnings.legalBalls, ballsPerOver);
 
   const team2Players: Player[] = bowlingTeam2.players || [];
   const team1Players: Player[] = battingTeam1.players || [];
@@ -68,7 +88,10 @@ export const InningsBreakModal: React.FC<InningsBreakModalProps> = ({
         <View style={styles.modalCard}>
           <View style={styles.header}>
             <Text style={styles.badgeText}>INNINGS BREAK</Text>
-            <Text style={styles.title}>{battingTeam1.name} 1st Innings Complete</Text>
+            <Text style={styles.title}>
+              {battingTeam1.name} {inningsNumberLabel || `${firstInnings.inningsNumber}${firstInnings.inningsNumber === 1 ? 'st' : firstInnings.inningsNumber === 2 ? 'nd' : 'rd'} Innings`}{' '}
+              {firstInnings.isDeclared ? 'Declared' : 'Complete'}
+            </Text>
             <View style={styles.scoreRow}>
               <Text style={styles.scoreText}>
                 {firstInnings.totalRuns}/{firstInnings.totalWickets}
@@ -77,10 +100,15 @@ export const InningsBreakModal: React.FC<InningsBreakModalProps> = ({
             </View>
 
             <View style={styles.targetBox}>
-              <Text style={styles.targetLabel}>TARGET FOR {bowlingTeam2.name.toUpperCase()}</Text>
-              <Text style={styles.targetRuns}>{target} RUNS</Text>
+              <Text style={styles.targetLabel}>
+                {targetLabelOverride || `TARGET FOR ${bowlingTeam2.name.toUpperCase()}`}
+              </Text>
+              <Text style={styles.targetRuns}>{targetValueOverride || `${target} RUNS`}</Text>
               <Text style={styles.targetSub}>
-                Required Run Rate: {(target / firstInnings.totalOvers).toFixed(2)} RPO
+                {subtextOverride ||
+                  `Required Run Rate: ${(
+                    target / Math.max(1, firstInnings.totalOvers)
+                  ).toFixed(2)} RPO`}
               </Text>
             </View>
           </View>
@@ -152,8 +180,20 @@ export const InningsBreakModal: React.FC<InningsBreakModalProps> = ({
 
           <View style={styles.footer}>
             <TouchableOpacity style={styles.startBtn} onPress={handleStart}>
-              <Text style={styles.startBtnText}>START 2ND INNINGS (CHASE)</Text>
+              <Text style={styles.startBtnText}>
+                {ctaLabelOverride || 'START 2ND INNINGS (CHASE)'}
+              </Text>
             </TouchableOpacity>
+            {canFollowOn && onEnforceFollowOn && (
+              <TouchableOpacity
+                style={[styles.startBtn, styles.followOnBtn]}
+                onPress={() => onEnforceFollowOn(strikerId, nonStrikerId, openingBowlerId)}
+              >
+                <Text style={styles.followOnBtnText}>
+                  ENFORCE FOLLOW-ON ({battingTeam1.shortName} BATS AGAIN)
+                </Text>
+              </TouchableOpacity>
+            )}
           </View>
         </View>
       </View>
@@ -161,7 +201,8 @@ export const InningsBreakModal: React.FC<InningsBreakModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.85)',
@@ -280,13 +321,14 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   playerPillTextSelected: {
-    color: '#0B0F17',
+    color: COLORS.textInverse,
     fontWeight: '900',
   },
   footer: {
     padding: SPACING.lg,
     borderTopWidth: 1,
     borderTopColor: COLORS.cardBorder,
+    gap: 8,
   },
   startBtn: {
     backgroundColor: COLORS.primary,
@@ -298,7 +340,18 @@ const styles = StyleSheet.create({
   startBtnText: {
     fontSize: 15,
     fontWeight: '900',
-    color: '#0B0F17',
+    color: COLORS.textInverse,
     letterSpacing: 1,
+  },
+  followOnBtn: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.secondary,
+  },
+  followOnBtnText: {
+    fontSize: 13,
+    fontWeight: '900',
+    color: COLORS.secondary,
+    letterSpacing: 0.5,
   },
 });

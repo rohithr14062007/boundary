@@ -7,7 +7,8 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS } from '../constants/theme';
+import { useTheme } from '../constants/ThemeContext';
 import { WicketType, Player, ExtraType } from '../types';
 
 interface WicketModalProps {
@@ -23,6 +24,7 @@ interface WicketModalProps {
     wicketType: WicketType;
     dismissedPlayerId: string;
     assistedPlayerId?: string;
+    assistedPlayerName?: string;
     newBatterId: string;
     newBatterName: string;
     runsCompleted?: number;
@@ -125,12 +127,17 @@ export const WicketModal: React.FC<WicketModalProps> = ({
     }
   };
 
+  const { colors: COLORS } = useTheme();
+  const styles = React.useMemo(() => createStyles(COLORS), [COLORS]);
+
   const handleConfirm = () => {
     const newBatter = eligibleBatters.find((b) => b.id === selectedNewBatterId);
+    const fielder = fielders.find((f) => f.id === assistedId);
     onConfirm({
       wicketType: selectedType,
       dismissedPlayerId: canSelectNonStriker ? dismissedId : strikerId,
       assistedPlayerId: assistedId,
+      assistedPlayerName: fielder ? fielder.name : undefined,
       newBatterId: newBatter ? newBatter.id : '',
       newBatterName: newBatter ? newBatter.name : '',
       runsCompleted: selectedType === 'RUN_OUT' ? runsCompleted : 0,
@@ -366,7 +373,8 @@ export const WicketModal: React.FC<WicketModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.8)',
@@ -471,7 +479,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   runsChipTextSelected: {
-    color: '#0B0F19',
+    color: COLORS.textInverse,
     fontWeight: '900',
   },
   typeIcon: {
@@ -500,7 +508,7 @@ const styles = StyleSheet.create({
   },
   batterChoiceSelected: {
     borderColor: COLORS.primary,
-    backgroundColor: 'rgba(183, 243, 74, 0.1)',
+    backgroundColor: COLORS.primaryMuted,
   },
   batterChoiceSub: {
     fontSize: 10,
@@ -536,7 +544,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   fielderTextSelected: {
-    color: '#0B0F17',
+    color: COLORS.textInverse,
     fontWeight: '800',
   },
   incomingBattersList: {
@@ -554,7 +562,7 @@ const styles = StyleSheet.create({
   },
   incomingBatterSelected: {
     borderColor: COLORS.primary,
-    backgroundColor: 'rgba(183, 243, 74, 0.1)',
+    backgroundColor: COLORS.primaryMuted,
   },
   incomingBatterName: {
     fontSize: 14,

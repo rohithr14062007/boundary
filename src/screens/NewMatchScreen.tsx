@@ -6,12 +6,13 @@ import {
   TouchableOpacity,
   ScrollView,
   TextInput,
-  Alert,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS, SHADOWS, TEAM_PRESET_COLORS, TEAM_EMOJIS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS, SHADOWS, TEAM_PRESET_COLORS, TEAM_EMOJIS } from '../constants/theme';
+import { useTheme } from '../constants/ThemeContext';
 import { Header } from '../components/Header';
 import { MatchFormat, TossDecision, Team, Player, Match, InningsState } from '../types';
 import { DatabaseService } from '../database/database';
+import { showMessage } from '../utils/alerts';
 import { Ionicons } from '@expo/vector-icons';
 
 interface NewMatchScreenProps {
@@ -23,6 +24,8 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
   onBack,
   onMatchCreated,
 }) => {
+  const { colors: COLORS } = useTheme();
+  const styles = React.useMemo(() => createStyles(COLORS), [COLORS]);
   const [step, setStep] = useState<1 | 2 | 3>(1);
 
   // Match Title & Overs
@@ -78,10 +81,35 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
     loadCustomTeams();
   }, []);
 
-  const handleFormatSelect = (fmt: MatchFormat, defaultOvers: number, bowlerQuota: number) => {
+  useEffect(() => {
+    const batLen =
+      (tossWinner === 1 && tossDecision === 'BAT') || (tossWinner === 2 && tossDecision === 'BOWL')
+        ? team1Players.length
+        : team2Players.length;
+    const bowlLen =
+      (tossWinner === 1 && tossDecision === 'BAT') || (tossWinner === 2 && tossDecision === 'BOWL')
+        ? team2Players.length
+        : team1Players.length;
+
+    if (openingStrikerIdx >= batLen) setOpeningStrikerIdx(0);
+    if (openingNonStrikerIdx >= batLen || openingNonStrikerIdx === openingStrikerIdx) {
+      setOpeningNonStrikerIdx(batLen > 1 ? (openingStrikerIdx === 0 ? 1 : 0) : 0);
+    }
+    if (openingBowlerIdx >= bowlLen) {
+      setOpeningBowlerIdx(Math.max(0, bowlLen - 1));
+    }
+  }, [team1Players.length, team2Players.length, tossWinner, tossDecision, openingStrikerIdx, openingNonStrikerIdx, openingBowlerIdx]);
+
+  const handleFormatSelect = (
+    fmt: MatchFormat,
+    defaultOvers: number,
+    bowlerQuota: number,
+    enableFreeHit = true
+  ) => {
     setFormat(fmt);
     setOversInput(defaultOvers.toString());
     setMaxBowlerOvers(bowlerQuota.toString());
+    setFreeHit(enableFreeHit);
   };
 
   const handleAddPlayer = (teamNum: 1 | 2) => {
@@ -99,13 +127,13 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
   const handleRemovePlayer = (teamNum: 1 | 2, index: number) => {
     if (teamNum === 1) {
       if (team1Players.length <= 2) {
-        Alert.alert('Minimum Players', 'A team must have at least 2 players.');
+        showMessage('Minimum Players', 'A team must have at least 2 players.');
         return;
       }
       setTeam1Players(team1Players.filter((_, i) => i !== index));
     } else {
       if (team2Players.length <= 2) {
-        Alert.alert('Minimum Players', 'A team must have at least 2 players.');
+        showMessage('Minimum Players', 'A team must have at least 2 players.');
         return;
       }
       setTeam2Players(team2Players.filter((_, i) => i !== index));
@@ -141,9 +169,13 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
     }
   };
 
-  const handleStartMatch = async () => {
-    const oversNum = parseInt(oversInput, 10) || 20;
-    const maxBowler = parseInt(maxBowlerOvers, 10) || Math.ceil(oversNum / 5);
+  const createAndSaveMatch = async (initialStatus: 'LIVE' | 'UPCOMING') => {
+    const oversNum = parseInt(oversInput, 10) || (format === 'TEST' ? 450 : 20);
+    const maxBowler =
+      format === 'TEST'
+        ? 999
+        : parseInt(maxBowlerOvers, 10) || Math.max(1, Math.ceil(oversNum / 5));
+    const bpo = format === '100BALL' ? 5 : 6;
 
     const team1Id = `team_${Date.now()}_1`;
     const team2Id = `team_${Date.now()}_2`;
@@ -297,9 +329,9 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
       rules: {
         wideRuns: parseInt(wideRuns, 10) || 1,
         noBallRuns: parseInt(noBallRuns, 10) || 1,
-        freeHitOnNoBall: freeHit,
+        freeHitOnNoBall: format === 'TEST' ? false : freeHit,
         maxOversPerBowler: maxBowler,
-        ballsPerOver: 6,
+        ballsPerOver: bpo,
       },
       team1: t1,
       team2: t2,
@@ -309,7 +341,7 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
       bench2: [],
       tossWinnerTeamId: tossWinnerId,
       tossDecision,
-      status: 'LIVE',
+      status: initialStatus,
       currentInningsIndex: 0,
       innings: [initialInnings],
       syncStatus: 'LOCAL',
@@ -318,7 +350,15 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
     };
 
     await DatabaseService.saveMatch(match);
-    onMatchCreated(match);
+    if (initialStatus === 'UPCOMING') {
+      showMessage(
+        'Match Draft Saved',
+        `${match.title} has been saved to Upcoming Matches. Resume it anytime!`
+      );
+      onBack();
+    } else {
+      onMatchCreated(match);
+    }
   };
 
   const battingTeamPreview =
@@ -398,24 +438,27 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
 
             {/* Match Formats */}
             <View style={styles.card}>
-              <Text style={styles.sectionHeader}>MATCH FORMAT & OVERS</Text>
+              <Text style={styles.sectionHeader}>INTERNATIONAL & CUSTOM FORMATS</Text>
               <View style={styles.formatChipsRow}>
                 {[
-                  { id: 'T10' as MatchFormat, label: 'T10', overs: 10, bowler: 2 },
-                  { id: 'T20' as MatchFormat, label: 'T20', overs: 20, bowler: 4 },
-                  { id: 'ODI' as MatchFormat, label: 'ODI', overs: 50, bowler: 10 },
-                  { id: 'CUSTOM' as MatchFormat, label: 'CUSTOM', overs: 5, bowler: 2 },
+                  { id: 'T20' as MatchFormat, label: 'T20I', sub: '20 ov', overs: 20, bowler: 4, fh: true },
+                  { id: 'ODI' as MatchFormat, label: 'ODI', sub: '50 ov', overs: 50, bowler: 10, fh: true },
+                  { id: 'TEST' as MatchFormat, label: 'TEST', sub: '4 Inn', overs: 450, bowler: 999, fh: false },
+                  { id: 'T10' as MatchFormat, label: 'T10', sub: '10 ov', overs: 10, bowler: 2, fh: true },
+                  { id: '100BALL' as MatchFormat, label: '100-BALL', sub: '5b/set', overs: 20, bowler: 4, fh: true },
+                  { id: 'CUSTOM' as MatchFormat, label: 'CUSTOM', sub: 'Any ov', overs: 5, bowler: 2, fh: true },
                 ].map((f) => {
                   const isSelected = format === f.id;
                   return (
                     <TouchableOpacity
                       key={f.id}
                       style={[styles.formatChip, isSelected && styles.formatChipActive]}
-                      onPress={() => handleFormatSelect(f.id, f.overs, f.bowler)}
+                      onPress={() => handleFormatSelect(f.id, f.overs, f.bowler, f.fh)}
                     >
                       <Text style={[styles.formatChipText, isSelected && styles.formatChipTextActive]}>
                         {f.label}
                       </Text>
+                      <Text style={styles.formatChipSub}>{f.sub}</Text>
                     </TouchableOpacity>
                   );
                 })}
@@ -423,7 +466,13 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
 
               <View style={styles.rowInputs}>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldLabel}>Overs Per Innings</Text>
+                  <Text style={styles.fieldLabel}>
+                    {format === '100BALL'
+                      ? 'Sets (5 Balls Each)'
+                      : format === 'TEST'
+                      ? 'Max Match Overs (4-Innings)'
+                      : 'Overs Per Innings'}
+                  </Text>
                   <TextInput
                     style={styles.inputBox}
                     keyboardType="number-pad"
@@ -432,11 +481,14 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
                   />
                 </View>
                 <View style={{ flex: 1 }}>
-                  <Text style={styles.fieldLabel}>Max Per Bowler</Text>
+                  <Text style={styles.fieldLabel}>
+                    {format === '100BALL' ? 'Max Sets / Bowler' : 'Max Per Bowler'}
+                  </Text>
                   <TextInput
                     style={styles.inputBox}
                     keyboardType="number-pad"
-                    value={maxBowlerOvers}
+                    value={format === 'TEST' ? 'UNL' : maxBowlerOvers}
+                    editable={format !== 'TEST'}
                     onChangeText={setMaxBowlerOvers}
                   />
                 </View>
@@ -473,7 +525,7 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
                 activeOpacity={0.8}
               >
                 <View style={[styles.toggleBox, freeHit && styles.toggleBoxActive]}>
-                  {freeHit && <Ionicons name="checkmark" size={16} color="#0B0F19" />}
+                  {freeHit && <Ionicons name="checkmark" size={16} color={COLORS.textInverse} />}
                 </View>
                 <Text style={styles.toggleLabel}>Award Free Hit on No-Balls</Text>
               </TouchableOpacity>
@@ -807,19 +859,28 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
               </ScrollView>
             </View>
 
-            {/* Start Match Button */}
+            {/* Start Match & Save Draft Buttons */}
             <View style={styles.dualActionRow}>
               <TouchableOpacity style={styles.secondaryActionBtn} onPress={() => setStep(2)}>
                 <Text style={styles.secondaryActionBtnText}>← BACK</Text>
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.glowActionBtn, { flex: 2 }, SHADOWS.glowLime]}
-                onPress={handleStartMatch}
+                style={styles.secondaryActionBtn}
+                onPress={() => createAndSaveMatch('UPCOMING')}
               >
-                <Text style={styles.glowActionBtnText}>START CUSTOM MATCH 🏏</Text>
+                <Text style={[styles.secondaryActionBtnText, { color: COLORS.primary }]}>
+                  SAVE DRAFT
+                </Text>
               </TouchableOpacity>
             </View>
+
+            <TouchableOpacity
+              style={[styles.glowActionBtn, SHADOWS.glowLime]}
+              onPress={() => createAndSaveMatch('LIVE')}
+            >
+              <Text style={styles.glowActionBtnText}>START MATCH 🏏</Text>
+            </TouchableOpacity>
           </View>
         )}
 
@@ -829,7 +890,8 @@ export const NewMatchScreen: React.FC<NewMatchScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -877,7 +939,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   stepBadgeTextActive: {
-    color: '#0B0F19',
+    color: COLORS.textInverse,
     fontWeight: '900',
   },
   stepTabLabel: {
@@ -934,12 +996,14 @@ const styles = StyleSheet.create({
   },
   formatChipsRow: {
     flexDirection: 'row',
+    flexWrap: 'wrap',
     gap: 8,
     marginBottom: SPACING.sm,
   },
   formatChip: {
-    flex: 1,
-    height: 42,
+    width: '31%',
+    minWidth: 90,
+    paddingVertical: 10,
     borderRadius: RADIUS.md,
     backgroundColor: COLORS.surface,
     alignItems: 'center',
@@ -958,6 +1022,12 @@ const styles = StyleSheet.create({
   },
   formatChipTextActive: {
     color: COLORS.primary,
+  },
+  formatChipSub: {
+    fontSize: 10,
+    fontWeight: '700',
+    color: COLORS.textTertiary,
+    marginTop: 2,
   },
   toggleRow: {
     flexDirection: 'row',
@@ -994,7 +1064,7 @@ const styles = StyleSheet.create({
   glowActionBtnText: {
     fontSize: 14,
     fontWeight: '900',
-    color: '#0B0F19',
+    color: COLORS.textInverse,
     letterSpacing: 1,
   },
   savedTeamsBar: {
@@ -1251,7 +1321,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   openerPillTextActive: {
-    color: '#0B0F19',
+    color: COLORS.textInverse,
     fontWeight: '900',
   },
 });

@@ -7,7 +7,8 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS } from '../constants/theme';
+import { useTheme } from '../constants/ThemeContext';
 import { Match, Player } from '../types';
 import { ExportService } from '../services/exportService';
 
@@ -26,10 +27,14 @@ export const MatchResultModal: React.FC<MatchResultModalProps> = ({
   onSelectPOM,
   onStartSuperOver,
 }) => {
+  const { colors: COLORS } = useTheme();
+  const styles = React.useMemo(() => createStyles(COLORS), [COLORS]);
+
   const [selectedPomId, setSelectedPomId] = useState<string>(
     match.playerOfTheMatchId || ''
   );
 
+  const bpo = match.rules?.ballsPerOver || 6;
   const inn1 = match.innings[0];
   const inn2 = match.innings[1];
   const inn1Team = inn1
@@ -47,11 +52,41 @@ export const MatchResultModal: React.FC<MatchResultModalProps> = ({
   let winnerSubtitle = '';
   let isTied = false;
 
-  if (inn1 && inn2) {
+  if (match.winType === 'DRAW') {
+    winnerTitle = 'MATCH DRAWN';
+    winnerSubtitle = 'No outright result in allocated time';
+  } else if (match.winType === 'SUPER_OVER' && match.winnerTeamId) {
+    const winTeam = match.winnerTeamId === match.team1.id ? match.team1 : match.team2;
+    winnerTitle = `${winTeam.name.toUpperCase()} WON!`;
+    winnerSubtitle = 'Won in the Super Over!';
+  } else if (match.format === 'TEST') {
+    const t1Total = match.innings
+      .filter((i) => i.battingTeamId === match.team1.id)
+      .reduce((acc, i) => acc + i.totalRuns, 0);
+    const t2Total = match.innings
+      .filter((i) => i.battingTeamId === match.team2.id)
+      .reduce((acc, i) => acc + i.totalRuns, 0);
+    if (match.winnerTeamId) {
+      const winTeam = match.winnerTeamId === match.team1.id ? match.team1 : match.team2;
+      winnerTitle = `${winTeam.name.toUpperCase()} WON!`;
+      if (match.winType === 'INNINGS_AND_RUNS' && match.winMargin !== undefined) {
+        winnerSubtitle = `Won by an innings and ${match.winMargin} run${match.winMargin === 1 ? '' : 's'}`;
+      } else if (match.winType === 'WICKETS' && match.winMargin !== undefined) {
+        winnerSubtitle = `Won by ${match.winMargin} wicket${match.winMargin === 1 ? '' : 's'}`;
+      } else if (match.winType === 'RUNS' && match.winMargin !== undefined) {
+        winnerSubtitle = `Won by ${match.winMargin} run${match.winMargin === 1 ? '' : 's'}`;
+      } else {
+        winnerSubtitle = 'Test match result recorded';
+      }
+    } else if (t1Total === t2Total && match.innings.length >= 4) {
+      winnerTitle = 'TEST MATCH TIED!';
+      winnerSubtitle = 'Scores level after all completed innings!';
+    }
+  } else if (inn1 && inn2) {
     if (inn2.totalRuns >= inn1.totalRuns + 1) {
       const maxWickets = inn2.maxWickets ?? 10;
       const wicketsRemaining = Math.max(0, maxWickets - inn2.totalWickets);
-      const ballsLeft = Math.max(0, inn2.totalOvers * 6 - inn2.legalBalls);
+      const ballsLeft = Math.max(0, inn2.totalOvers * bpo - inn2.legalBalls);
       winnerTitle = `${inn2Team.name.toUpperCase()} WON!`;
       winnerSubtitle = `Won by ${wicketsRemaining} wicket${wicketsRemaining === 1 ? '' : 's'} (${ballsLeft} balls remaining)`;
     } else if (inn2.isCompleted && inn2.totalRuns < inn1.totalRuns) {
@@ -59,9 +94,27 @@ export const MatchResultModal: React.FC<MatchResultModalProps> = ({
       winnerTitle = `${inn1Team.name.toUpperCase()} WON!`;
       winnerSubtitle = `Won by ${runMargin} run${runMargin === 1 ? '' : 's'}`;
     } else if (inn2.isCompleted && inn2.totalRuns === inn1.totalRuns) {
-      isTied = true;
-      winnerTitle = 'MATCH TIED!';
-      winnerSubtitle = 'Scores are level at the end of both innings!';
+      if (match.innings.length >= 4) {
+        const so1 = match.innings[match.innings.length - 2];
+        const so2 = match.innings[match.innings.length - 1];
+        const so1Team = so1.battingTeamId === match.team1.id ? match.team1 : match.team2;
+        const so2Team = so2.battingTeamId === match.team1.id ? match.team1 : match.team2;
+        if (so2.totalRuns > so1.totalRuns) {
+          winnerTitle = `${so2Team.name.toUpperCase()} WON!`;
+          winnerSubtitle = `Won Super Over by ${Math.max(0, (so2.maxWickets ?? 2) - so2.totalWickets)} wickets`;
+        } else if (so2.isCompleted && so2.totalRuns < so1.totalRuns) {
+          winnerTitle = `${so1Team.name.toUpperCase()} WON!`;
+          winnerSubtitle = `Won Super Over by ${so1.totalRuns - so2.totalRuns} run${so1.totalRuns - so2.totalRuns === 1 ? '' : 's'}`;
+        } else {
+          isTied = true;
+          winnerTitle = 'SUPER OVER TIED!';
+          winnerSubtitle = 'Scores level again — play another Super Over!';
+        }
+      } else {
+        isTied = true;
+        winnerTitle = 'MATCH TIED!';
+        winnerSubtitle = 'Scores are level at the end of both innings!';
+      }
     }
   }
 
@@ -165,7 +218,8 @@ export const MatchResultModal: React.FC<MatchResultModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.88)',
@@ -303,7 +357,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   pomNameSelected: {
-    color: '#0B0F17',
+    color: COLORS.textInverse,
     fontWeight: '900',
   },
   footer: {
@@ -337,7 +391,7 @@ const styles = StyleSheet.create({
   doneBtnText: {
     fontSize: 14,
     fontWeight: '900',
-    color: '#0B0F17',
+    color: COLORS.textInverse,
     letterSpacing: 1,
   },
 });

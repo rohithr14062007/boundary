@@ -8,7 +8,7 @@ import {
   Platform,
   Share,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS } from '../constants/theme';
 import { useTheme } from '../constants/ThemeContext';
 import { Header } from '../components/Header';
 import { Match } from '../types';
@@ -26,13 +26,15 @@ export const ScorecardDetailScreen: React.FC<ScorecardDetailScreenProps> = ({
   onBack,
 }) => {
   const { colors: theme } = useTheme();
+  const styles = React.useMemo(() => createStyles(theme), [theme]);
   const [selectedInningsIndex, setSelectedInningsIndex] = useState<number>(0);
 
+  const bpo = match.rules?.ballsPerOver || 6;
   const inn = match.innings[selectedInningsIndex] || match.innings[0];
   const batTeam = inn.battingTeamId === match.team1.id ? match.team1 : match.team2;
 
-  const oversStr = CricketScoringEngine.formatOvers(inn.legalBalls);
-  const crr = CricketScoringEngine.calculateCRR(inn.totalRuns, inn.legalBalls);
+  const oversStr = CricketScoringEngine.formatOvers(inn.legalBalls, bpo);
+  const crr = CricketScoringEngine.calculateCRR(inn.totalRuns, inn.legalBalls, bpo);
 
   const handleShare = () => {
     ExportService.shareMatch(match);
@@ -112,6 +114,10 @@ export const ScorecardDetailScreen: React.FC<ScorecardDetailScreenProps> = ({
           {match.innings.map((inng, idx) => {
             const team = inng.battingTeamId === match.team1.id ? match.team1 : match.team2;
             const isSelected = selectedInningsIndex === idx;
+            const innTag =
+              match.format !== 'TEST' && idx >= 2
+                ? 'S/O'
+                : `Inn ${inng.inningsNumber}`;
             return (
               <TouchableOpacity
                 key={inng.id}
@@ -127,7 +133,7 @@ export const ScorecardDetailScreen: React.FC<ScorecardDetailScreenProps> = ({
                     isSelected && styles.inningsSelectTextActive,
                   ]}
                 >
-                  {team.shortName} Inn ({inng.totalRuns}/{inng.totalWickets})
+                  {team.shortName} {innTag} ({inng.totalRuns}/{inng.totalWickets})
                 </Text>
               </TouchableOpacity>
             );
@@ -190,7 +196,8 @@ export const ScorecardDetailScreen: React.FC<ScorecardDetailScreenProps> = ({
             <Text style={styles.extrasTitle}>Extras</Text>
             <Text style={styles.extrasBreakdown}>
               {inn.extras.total} (b {inn.extras.byes}, lb {inn.extras.legByes}, w{' '}
-              {inn.extras.wides}, nb {inn.extras.noBalls})
+              {inn.extras.wides}, nb {inn.extras.noBalls}
+              {inn.extras.penalties > 0 ? `, p ${inn.extras.penalties}` : ''})
             </Text>
           </View>
         </View>
@@ -341,7 +348,8 @@ export const ScorecardDetailScreen: React.FC<ScorecardDetailScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -373,7 +381,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   inningsSelectTextActive: {
-    color: '#0B0F17',
+    color: COLORS.textInverse,
     fontWeight: '900',
   },
   content: {

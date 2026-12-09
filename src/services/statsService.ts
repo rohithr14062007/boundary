@@ -38,7 +38,12 @@ export class StatsService {
       tableMap[team1Id].played += 1;
       tableMap[team2Id].played += 1;
 
-      if (match.status === 'TIED' || match.winType === 'TIE') {
+      if (match.winType === 'DRAW') {
+        tableMap[team1Id].noResult += 1;
+        tableMap[team2Id].noResult += 1;
+        tableMap[team1Id].points += 1;
+        tableMap[team2Id].points += 1;
+      } else if (match.status === 'TIED' || match.winType === 'TIE') {
         tableMap[team1Id].tied += 1;
         tableMap[team2Id].tied += 1;
         tableMap[team1Id].points += 1;
@@ -53,19 +58,25 @@ export class StatsService {
         tableMap[team1Id].lost += 1;
       }
 
-      // Net Run Rate calculations
-      if (match.innings.length >= 2) {
+      // Net Run Rate calculations (limited-overs formats only)
+      if (match.format !== 'TEST' && match.innings.length >= 2) {
         const inn1 = match.innings[0];
         const inn2 = match.innings[1];
+        const bpo = match.rules?.ballsPerOver || 6;
 
         // Team 1 batted first or second?
         const t1BattedFirst = inn1.battingTeamId === team1Id;
         const t1Inn = t1BattedFirst ? inn1 : inn2;
         const t2Inn = t1BattedFirst ? inn2 : inn1;
 
+        const t1MaxWickets = t1Inn.maxWickets ?? 10;
+        const t2MaxWickets = t2Inn.maxWickets ?? 10;
+
         // If team was all out, official rules count the full quota of overs
-        const t1OversFaced = t1Inn.totalWickets >= 10 ? t1Inn.totalOvers : (t1Inn.legalBalls / 6);
-        const t2OversFaced = t2Inn.totalWickets >= 10 ? t2Inn.totalOvers : (t2Inn.legalBalls / 6);
+        const t1OversFaced =
+          t1Inn.totalWickets >= t1MaxWickets ? t1Inn.totalOvers : t1Inn.legalBalls / bpo;
+        const t2OversFaced =
+          t2Inn.totalWickets >= t2MaxWickets ? t2Inn.totalOvers : t2Inn.legalBalls / bpo;
 
         tableMap[team1Id].runsScored += t1Inn.totalRuns;
         tableMap[team1Id].oversFaced += t1OversFaced;

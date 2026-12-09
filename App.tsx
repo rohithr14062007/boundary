@@ -80,14 +80,14 @@ function AppContent() {
     <SafeAreaView
       style={[
         styles.safeArea,
-        { backgroundColor: Platform.OS === 'web' ? '#05070D' : theme.background },
+        { backgroundColor: Platform.OS === 'web' ? theme.outerBackdrop : theme.background },
       ]}
     >
-      <ExpoStatusBar style="light" backgroundColor={theme.background} />
+      <ExpoStatusBar style={theme.isLight ? 'dark' : 'light'} backgroundColor={theme.background} />
       <View
         style={[
           styles.webShellBackdrop,
-          { backgroundColor: Platform.OS === 'web' ? '#05070D' : theme.background },
+          { backgroundColor: Platform.OS === 'web' ? theme.outerBackdrop : theme.background },
         ]}
       >
         <View

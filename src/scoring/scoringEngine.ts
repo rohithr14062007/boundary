@@ -18,6 +18,7 @@ export interface BallInput {
   wicketType?: WicketType;
   dismissedPlayerId?: string; // striker or non-striker
   assistedPlayerId?: string; // fielder who caught/ran out/stumped
+  assistedPlayerName?: string; // fielder display name for scorecard dismissal
   newBatterId?: string; // incoming batter if wicket fell
   newBatterName?: string;
   customCommentary?: string;
@@ -27,25 +28,27 @@ export class CricketScoringEngine {
   /**
    * Helper to format balls into cricket overs format (e.g. 17 balls -> "2.5")
    */
-  static formatOvers(legalBalls: number): string {
-    const completedOvers = Math.floor(legalBalls / 6);
-    const ballsInOver = legalBalls % 6;
+  static formatOvers(legalBalls: number, ballsPerOver = 6): string {
+    const bpo = ballsPerOver || 6;
+    const completedOvers = Math.floor(legalBalls / bpo);
+    const ballsInOver = legalBalls % bpo;
     return `${completedOvers}.${ballsInOver}`;
   }
 
   /**
    * Decimal overs for run rate calculations (e.g. 17 balls -> 2.8333)
    */
-  static decimalOvers(legalBalls: number): number {
+  static decimalOvers(legalBalls: number, ballsPerOver = 6): number {
     if (legalBalls <= 0) return 0;
-    return Math.floor(legalBalls / 6) + (legalBalls % 6) / 6;
+    const bpo = ballsPerOver || 6;
+    return Math.floor(legalBalls / bpo) + (legalBalls % bpo) / bpo;
   }
 
   /**
    * Calculate Current Run Rate (CRR)
    */
-  static calculateCRR(totalRuns: number, legalBalls: number): number {
-    const overs = this.decimalOvers(legalBalls);
+  static calculateCRR(totalRuns: number, legalBalls: number, ballsPerOver = 6): number {
+    const overs = this.decimalOvers(legalBalls, ballsPerOver);
     if (overs <= 0) return 0;
     return Number((totalRuns / overs).toFixed(2));
   }
@@ -56,12 +59,14 @@ export class CricketScoringEngine {
   static calculateRRR(
     targetRuns: number,
     currentRuns: number,
-    remainingBalls: number
+    remainingBalls: number,
+    ballsPerOver = 6
   ): number {
     if (currentRuns >= targetRuns) return 0;
     if (remainingBalls <= 0) return 99.99;
+    const bpo = ballsPerOver || 6;
     const requiredRuns = targetRuns - currentRuns;
-    const remainingOvers = remainingBalls / 6;
+    const remainingOvers = remainingBalls / bpo;
     return Number((requiredRuns / remainingOvers).toFixed(2));
   }
 
@@ -91,6 +96,7 @@ export class CricketScoringEngine {
       wicketType,
       dismissedPlayerId,
       assistedPlayerId,
+      assistedPlayerName,
       newBatterId,
       newBatterName,
     } = input;
@@ -130,14 +136,15 @@ export class CricketScoringEngine {
       totalExtraRuns = extraRuns;
     }
 
+    const bpo = rules.ballsPerOver || 6;
     const deliveryTotalRuns = runsBatter + totalExtraRuns;
     const newTotalRuns = state.totalRuns + deliveryTotalRuns;
     const newLegalBalls = isLegalDelivery
       ? state.legalBalls + 1
       : state.legalBalls;
 
-    const currentOver = Math.floor(state.legalBalls / 6);
-    const ballInOver = (state.legalBalls % 6) + (isLegalDelivery ? 1 : 0);
+    const currentOver = Math.floor(state.legalBalls / bpo);
+    const ballInOver = (state.legalBalls % bpo) + (isLegalDelivery ? 1 : 0);
 
     // Clone batters and bowlers
     const newBatters = { ...state.batters };
@@ -197,7 +204,11 @@ export class CricketScoringEngine {
     if (extraType === 'WIDE') {
       newExtras.wides += totalExtraRuns;
     } else if (extraType === 'NO_BALL') {
-      newExtras.noBalls += totalExtraRuns;
+      // No-ball penalty goes to noBalls; additional extra runs taken off a no-ball are byes
+      newExtras.noBalls += rules.noBallRuns;
+      if (extraRuns > 0) {
+        newExtras.byes += extraRuns;
+      }
     } else if (extraType === 'BYE') {
       newExtras.byes += totalExtraRuns;
     } else if (extraType === 'LEG_BYE') {
@@ -240,7 +251,7 @@ export class CricketScoringEngine {
     const updatedBowlerWickets =
       bowler.wickets + (bowlerCreditedWicket ? 1 : 0);
 
-    const bowlerDecimalOvers = this.decimalOvers(updatedBowlerBalls);
+    const bowlerDecimalOvers = this.decimalOvers(updatedBowlerBalls, bpo);
     const updatedBowlerEconomy =
       bowlerDecimalOvers > 0
         ? Number((updatedBowlerRuns / bowlerDecimalOvers).toFixed(2))
@@ -249,7 +260,7 @@ export class CricketScoringEngine {
     newBowlers[state.currentBowlerId] = {
       ...bowler,
       ballsBowled: updatedBowlerBalls,
-      overs: Number(this.formatOvers(updatedBowlerBalls)),
+      overs: Number(this.formatOvers(updatedBowlerBalls, bpo)),
       runsConceded: updatedBowlerRuns,
       wickets: updatedBowlerWickets,
       dots: updatedBowlerDots,
@@ -268,22 +279,29 @@ export class CricketScoringEngine {
       }
       const outPlayerId = dismissedPlayerId || state.currentStrikerId;
       const outBatter = newBatters[outPlayerId];
+      const fielderName = assistedPlayerName || 'Player';
 
-      let dismissalText = wicketType.toLowerCase().replace('_', ' ');
+      let dismissalText = wicketType.toLowerCase().replace(/_/g, ' ');
       if (wicketType === 'BOWLED') {
         dismissalText = `b ${bowler.name}`;
       } else if (wicketType === 'CAUGHT') {
-        dismissalText = assistedPlayerId
-          ? `c Player b ${bowler.name}`
-          : `c & b ${bowler.name}`;
+        dismissalText =
+          assistedPlayerId || assistedPlayerName
+            ? `c ${fielderName} b ${bowler.name}`
+            : `c & b ${bowler.name}`;
       } else if (wicketType === 'LBW') {
         dismissalText = `lbw b ${bowler.name}`;
       } else if (wicketType === 'STUMPED') {
-        dismissalText = `st Player b ${bowler.name}`;
+        dismissalText = `st ${fielderName} b ${bowler.name}`;
       } else if (wicketType === 'RUN_OUT') {
-        dismissalText = `run out`;
+        dismissalText =
+          assistedPlayerId || assistedPlayerName
+            ? `run out (${fielderName})`
+            : `run out`;
       } else if (wicketType === 'RETIRED_HURT') {
         dismissalText = `retired hurt`;
+      } else if (wicketType === 'HIT_WICKET') {
+        dismissalText = `hit wicket b ${bowler.name}`;
       }
 
       if (outBatter) {
@@ -359,8 +377,8 @@ export class CricketScoringEngine {
       nextNonStrikerId = temp;
     }
 
-    // End of over check: 6 legal balls
-    const isOverComplete = isLegalDelivery && newLegalBalls % 6 === 0;
+    // End of over check: `bpo` legal balls (6 standard, 5 in 100-ball sets)
+    const isOverComplete = isLegalDelivery && newLegalBalls % bpo === 0;
     if (isOverComplete) {
       // At the end of over, batsmen swap ends (over bowled from opposite end)
       const temp = nextStrikerId;
@@ -404,7 +422,7 @@ export class CricketScoringEngine {
     let commentary = input.customCommentary;
     if (!commentary) {
       commentary = this.generateBallCommentary(
-        this.formatOvers(newLegalBalls),
+        this.formatOvers(newLegalBalls, bpo),
         bowler.name,
         striker.name,
         runsBatter,
@@ -421,7 +439,7 @@ export class CricketScoringEngine {
       inningsId: state.id,
       overNumber: currentOver,
       ballNumberInOver: ballInOver,
-      legalBallNumberInOver: (state.legalBalls % 6) + (isLegalDelivery ? 1 : 0),
+      legalBallNumberInOver: (state.legalBalls % bpo) + (isLegalDelivery ? 1 : 0),
       bowlerId: state.currentBowlerId,
       strikerId: state.currentStrikerId,
       nonStrikerId: state.currentNonStrikerId,
@@ -433,6 +451,7 @@ export class CricketScoringEngine {
       wicketType,
       dismissedPlayerId,
       assistedPlayerId,
+      assistedPlayerName,
       newBatterId,
       newBatterName,
       strikerRunsBefore: striker.runs,
@@ -486,11 +505,11 @@ export class CricketScoringEngine {
     }
 
     // 11. Check Innings Completion
-    // Maximum overs reached OR all-out (maxWickets, default 10) OR Target reached in 2nd innings
-    const maxBalls = state.totalOvers * 6;
+    // Maximum overs reached OR all-out (maxWickets, default 10) OR Target reached in chase
+    const maxBalls = state.totalOvers * bpo;
     const maxWickets = state.maxWickets ?? 10;
     const isAllOut = newTotalWickets >= maxWickets;
-    const isOversLimitReached = newLegalBalls >= maxBalls;
+    const isOversLimitReached = state.totalOvers > 0 && newLegalBalls >= maxBalls;
     const isTargetChased =
       state.targetRuns !== undefined && newTotalRuns >= state.targetRuns;
 
@@ -631,6 +650,7 @@ export class CricketScoringEngine {
         wicketType: del.wicketType,
         dismissedPlayerId: del.dismissedPlayerId,
         assistedPlayerId: del.assistedPlayerId,
+        assistedPlayerName: del.assistedPlayerName,
         newBatterId: del.newBatterId,
         newBatterName: del.newBatterName,
         customCommentary: del.commentary,

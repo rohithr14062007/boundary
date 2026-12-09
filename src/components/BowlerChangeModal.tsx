@@ -7,7 +7,8 @@ import {
   TouchableOpacity,
   ScrollView,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS } from '../constants/theme';
+import { useTheme } from '../constants/ThemeContext';
 import { Player, BowlerStats } from '../types';
 
 interface BowlerChangeModalProps {
@@ -35,6 +36,8 @@ export const BowlerChangeModal: React.FC<BowlerChangeModalProps> = ({
   onSelectBowler,
   onCancel,
 }) => {
+  const { colors: COLORS } = useTheme();
+  const styles = React.useMemo(() => createStyles(COLORS), [COLORS]);
   return (
     <Modal visible={visible} transparent animationType="fade" onRequestClose={onCancel}>
       <View style={styles.overlay}>
@@ -136,7 +139,8 @@ export const BowlerChangeModal: React.FC<BowlerChangeModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.85)',

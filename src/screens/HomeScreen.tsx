@@ -8,7 +8,7 @@ import {
   TextInput,
   RefreshControl,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS, SHADOWS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS, SHADOWS } from '../constants/theme';
 import { useTheme } from '../constants/ThemeContext';
 import { Header } from '../components/Header';
 import { Match, Team } from '../types';
@@ -32,6 +32,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   onOpenSettings,
 }) => {
   const { colors: theme } = useTheme();
+  const styles = React.useMemo(() => createStyles(theme), [theme]);
   const [matches, setMatches] = useState<Match[]>([]);
   const [customTeams, setCustomTeams] = useState<Team[]>([]);
   const [filter, setFilter] = useState<'ALL' | 'LIVE' | 'COMPLETED'>('ALL');
@@ -201,17 +202,17 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
         {/* Search & Filter Bar */}
         <View style={styles.searchBarRow}>
           <View style={styles.searchBox}>
-            <Ionicons name="search" size={16} color={COLORS.textTertiary} />
+            <Ionicons name="search" size={16} color={theme.textTertiary} />
             <TextInput
               style={styles.searchInput}
               placeholder="Search matches or teams..."
-              placeholderTextColor={COLORS.textTertiary}
+              placeholderTextColor={theme.textTertiary}
               value={searchQuery}
               onChangeText={setSearchQuery}
             />
             {searchQuery.length > 0 && (
               <TouchableOpacity onPress={() => setSearchQuery('')}>
-                <Ionicons name="close-circle" size={16} color={COLORS.textTertiary} />
+                <Ionicons name="close-circle" size={16} color={theme.textTertiary} />
               </TouchableOpacity>
             )}
           </View>
@@ -255,9 +256,11 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
           filteredMatches.map((m) => {
             const inn1 = m.innings[0];
             const inn2 = m.innings[1];
+            const bpo = m.rules?.ballsPerOver || 6;
             const team1Inn = m.innings.find((i) => i.battingTeamId === m.team1.id);
             const team2Inn = m.innings.find((i) => i.battingTeamId === m.team2.id);
             const isLive = m.status === 'LIVE' || m.status === 'INNINGS_BREAK';
+            const isDraft = m.status === 'UPCOMING';
 
             return (
               <TouchableOpacity
@@ -275,7 +278,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                         { color: theme.primary, backgroundColor: theme.surface },
                       ]}
                     >
-                      {m.format}
+                      {m.format === '100BALL' ? '100B' : m.format}
                     </Text>
                     <Text style={[styles.matchTitleText, { color: theme.textPrimary }]} numberOfLines={1}>
                       {m.title}
@@ -297,10 +300,10 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                       <Text
                         style={[
                           styles.statusBadgeText,
-                          { color: isLive ? theme.wicketRed : theme.textTertiary },
+                          { color: isLive ? theme.wicketRed : isDraft ? theme.primary : theme.textTertiary },
                         ]}
                       >
-                        {m.status}
+                        {isDraft ? 'DRAFT' : m.status}
                       </Text>
                     </View>
                     <TouchableOpacity
@@ -326,7 +329,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <Text style={styles.scoreNumberText}>
                       {team1Inn.totalRuns}/{team1Inn.totalWickets}{' '}
                       <Text style={styles.oversSubText}>
-                        ({CricketScoringEngine.formatOvers(team1Inn.legalBalls)} ov)
+                        ({CricketScoringEngine.formatOvers(team1Inn.legalBalls, bpo)} ov)
                       </Text>
                     </Text>
                   ) : (
@@ -345,7 +348,7 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
                     <Text style={styles.scoreNumberText}>
                       {team2Inn.totalRuns}/{team2Inn.totalWickets}{' '}
                       <Text style={styles.oversSubText}>
-                        ({CricketScoringEngine.formatOvers(team2Inn.legalBalls)} ov)
+                        ({CricketScoringEngine.formatOvers(team2Inn.legalBalls, bpo)} ov)
                       </Text>
                     </Text>
                   ) : (
@@ -355,21 +358,35 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
 
                 {/* Footer Outcome */}
                 <View style={styles.matchCardFooter}>
-                  {isLive ? (
+                  {isDraft ? (
+                    <Text style={[styles.liveNoticeText, { color: theme.primary }]}>
+                      📝 Saved draft — tap to resume scoring
+                    </Text>
+                  ) : isLive ? (
                     <Text style={styles.liveNoticeText}>
-                      {inn2
-                        ? `Target: ${inn2.targetRuns} • Need ${Math.max(0, (inn2.targetRuns || 0) - inn2.totalRuns)} runs off ${Math.max(0, m.totalOvers * 6 - inn2.legalBalls)} balls`
+                      {inn2 && inn2.targetRuns
+                        ? `Target: ${inn2.targetRuns} • Need ${Math.max(0, inn2.targetRuns - inn2.totalRuns)} runs${m.format !== 'TEST' ? ` off ${Math.max(0, m.totalOvers * bpo - inn2.legalBalls)}b` : ''}`
                         : `${inn1?.battingTeamId === m.team1.id ? m.team1.name : m.team2.name} batting first`}
                     </Text>
                   ) : (
                     <Text style={styles.resultSummaryText}>
-                      🏆{' '}
-                      {m.winnerTeamId === m.team1.id
-                        ? `${m.team1.name} won`
-                        : m.winnerTeamId === m.team2.id
-                        ? `${m.team2.name} won`
-                        : 'Match Tied'}
-                      {m.winMargin ? ` by ${m.winMargin} ${m.winType?.toLowerCase()}` : ''}
+                      {m.winType === 'DRAW' ? '🤝 Match Drawn' : (
+                        <>
+                          🏆{' '}
+                          {m.winnerTeamId === m.team1.id
+                            ? `${m.team1.name} won`
+                            : m.winnerTeamId === m.team2.id
+                            ? `${m.team2.name} won`
+                            : 'Match Tied'}
+                          {m.winType === 'INNINGS_AND_RUNS' && m.winMargin
+                            ? ` by an innings & ${m.winMargin} runs`
+                            : m.winType === 'SUPER_OVER'
+                            ? ' (Super Over)'
+                            : m.winMargin
+                            ? ` by ${m.winMargin} ${m.winType?.toLowerCase()}`
+                            : ''}
+                        </>
+                      )}
                     </Text>
                   )}
                 </View>
@@ -384,7 +401,8 @@ export const HomeScreen: React.FC<HomeScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -450,7 +468,7 @@ const styles = StyleSheet.create({
   heroPrimaryBtnText: {
     fontSize: 13,
     fontWeight: '900',
-    color: '#0B0F19',
+    color: COLORS.textInverse,
     letterSpacing: 0.8,
   },
   heroResumeBtn: {
@@ -567,7 +585,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   filterPillTextActive: {
-    color: '#0B0F19',
+    color: COLORS.textInverse,
     fontWeight: '900',
   },
   sectionHeaderRow: {

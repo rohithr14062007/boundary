@@ -511,4 +511,122 @@ describe('CricketScoringEngine Unit Tests', () => {
     expect(imported.title).toBe(sampleMatch.title);
     expect(imported.team1.name).toBe(sampleMatch.team1.name);
   });
+
+  test('Fielder name recorded cleanly on Caught, Stumped & Run Out dismissals and undo', () => {
+    let state = createInitialState();
+
+    state = CricketScoringEngine.processBall(
+      state,
+      {
+        runsBatter: 0,
+        extraType: 'NONE',
+        extraRuns: 0,
+        isWicket: true,
+        wicketType: 'CAUGHT',
+        dismissedPlayerId: 'p_ruturaj',
+        assistedPlayerId: 'p_jadeja',
+        assistedPlayerName: 'R. Jadeja',
+        newBatterId: 'p_dube',
+        newBatterName: 'Shivam Dube',
+      },
+      defaultRules
+    );
+
+    expect(state.batters['p_ruturaj'].dismissal).toBe('c R. Jadeja b Jasprit Bumrah');
+    expect(state.deliveries[0].assistedPlayerName).toBe('R. Jadeja');
+
+    // Second ball: run out with fielder name, then undo restores previous dismissal cleanly
+    state = CricketScoringEngine.processBall(
+      state,
+      {
+        runsBatter: 1,
+        extraType: 'NONE',
+        extraRuns: 0,
+        isWicket: true,
+        wicketType: 'RUN_OUT',
+        dismissedPlayerId: 'p_dube',
+        assistedPlayerId: 'p_surya',
+        assistedPlayerName: 'S. Yadav',
+        newBatterId: 'p_dhoni',
+        newBatterName: 'MS Dhoni',
+      },
+      defaultRules
+    );
+    expect(state.batters['p_dube'].dismissal).toBe('run out (S. Yadav)');
+
+    const undone = CricketScoringEngine.undoLastDelivery(state, defaultRules);
+    expect(undone.totalWickets).toBe(1);
+    expect(undone.batters['p_ruturaj'].dismissal).toBe('c R. Jadeja b Jasprit Bumrah');
+  });
+
+  test('No-Ball + Bye splits penalty to noBalls and extra runs to byes', () => {
+    let state = createInitialState();
+
+    state = CricketScoringEngine.processBall(
+      state,
+      {
+        runsBatter: 0,
+        extraType: 'NO_BALL',
+        extraRuns: 2, // 2 byes taken off a no-ball
+        isWicket: false,
+      },
+      defaultRules
+    );
+
+    expect(state.totalRuns).toBe(3);
+    expect(state.extras.noBalls).toBe(1);
+    expect(state.extras.byes).toBe(2);
+    expect(state.bowlers['p_bumrah'].runsConceded).toBe(1); // Only NB penalty charged to bowler
+    expect(state.legalBalls).toBe(0);
+    expect(state.isFreeHit).toBe(true);
+  });
+
+  test('100-Ball mode (ballsPerOver = 5): completes set after 5 legal balls and rotates strike', () => {
+    const hundredRules: MatchRules = {
+      ...defaultRules,
+      ballsPerOver: 5,
+      maxOversPerBowler: 4,
+    };
+    let state = { ...createInitialState(), totalOvers: 20 };
+
+    for (let i = 0; i < 5; i++) {
+      state = CricketScoringEngine.processBall(
+        state,
+        { runsBatter: 0, extraType: 'NONE', extraRuns: 0, isWicket: false },
+        hundredRules
+      );
+    }
+
+    expect(state.legalBalls).toBe(5);
+    expect(CricketScoringEngine.formatOvers(state.legalBalls, 5)).toBe('1.0');
+    expect(state.bowlers['p_bumrah'].maidens).toBe(1);
+    // Strike swapped at end of 5-ball set
+    expect(state.currentStrikerId).toBe('p_conway');
+  });
+
+  test('StatsService NRR handles custom maxWickets all-out and Test Draws safely', () => {
+    const m = createSampleLiveMatch();
+    m.status = 'COMPLETED';
+    m.winnerTeamId = m.team1.id;
+    m.innings[0].maxWickets = 6;
+    m.innings[0].totalWickets = 6;
+    m.innings[0].legalBalls = 30; // 5 overs bowled out out of 20 -> full 20 overs for NRR
+
+    const drawTest: Match = {
+      ...createSampleLiveMatch(),
+      id: 'test_draw_1',
+      format: 'TEST',
+      status: 'COMPLETED',
+      winType: 'DRAW',
+      winnerTeamId: undefined,
+    };
+
+    const table = StatsService.calculatePointsTable(DEMO_TEAMS, [m, drawTest]);
+    const cskRow = table.find((r) => r.teamId === m.team1.id);
+    const miRow = table.find((r) => r.teamId === m.team2.id);
+    expect(cskRow?.played).toBe(2);
+    expect(cskRow?.points).toBe(3); // 2 for win + 1 for draw
+    expect(miRow?.points).toBe(1); // 0 + 1 for draw
+    expect(cskRow?.oversFaced).toBe(20); // All-out counts full 20 overs, not 5
+  });
 });

@@ -7,7 +7,7 @@ import {
   ScrollView,
   Switch,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS, THEMES, ThemeId } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS, THEMES, ThemeId } from '../constants/theme';
 import { useTheme } from '../constants/ThemeContext';
 import { Header } from '../components/Header';
 import { MatchFormat } from '../types';
@@ -25,6 +25,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   onDataReset,
 }) => {
   const { themeId, colors: theme, setThemeId } = useTheme();
+  const COLORS = theme;
+  const styles = React.useMemo(() => createStyles(theme), [theme]);
   const [hapticsEnabled, setHapticsEnabled] = useState(true);
   const [soundsEnabled, setSoundsEnabled] = useState(true);
   const [defaultFormat, setDefaultFormat] = useState<MatchFormat>('T20');
@@ -143,7 +145,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               value={hapticsEnabled}
               onValueChange={setHapticsEnabled}
               trackColor={{ false: COLORS.surface, true: COLORS.primary }}
-              thumbColor={hapticsEnabled ? '#0B0F17' : '#94A3B8'}
+              thumbColor={hapticsEnabled ? COLORS.textInverse : '#94A3B8'}
             />
           </View>
 
@@ -156,7 +158,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               value={soundsEnabled}
               onValueChange={setSoundsEnabled}
               trackColor={{ false: COLORS.surface, true: COLORS.primary }}
-              thumbColor={soundsEnabled ? '#0B0F17' : '#94A3B8'}
+              thumbColor={soundsEnabled ? COLORS.textInverse : '#94A3B8'}
             />
           </View>
 
@@ -169,7 +171,7 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
               value={autoSaveEnabled}
               onValueChange={setAutoSaveEnabled}
               trackColor={{ false: COLORS.surface, true: COLORS.primary }}
-              thumbColor={autoSaveEnabled ? '#0B0F17' : '#94A3B8'}
+              thumbColor={autoSaveEnabled ? COLORS.textInverse : '#94A3B8'}
             />
           </View>
         </View>
@@ -248,7 +250,8 @@ export const SettingsScreen: React.FC<SettingsScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,

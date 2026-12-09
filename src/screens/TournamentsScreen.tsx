@@ -8,7 +8,7 @@ import {
   TextInput,
   Modal,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS, SHADOWS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS, SHADOWS } from '../constants/theme';
 import { useTheme } from '../constants/ThemeContext';
 import { Header } from '../components/Header';
 import { Tournament, Match, PointsTableRow, Team } from '../types';
@@ -24,6 +24,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
   onOpenMatch,
 }) => {
   const { colors: theme } = useTheme();
+  const styles = React.useMemo(() => createStyles(theme), [theme]);
   const [tournaments, setTournaments] = useState<Tournament[]>([DEMO_TOURNAMENT]);
   const [selectedTournament, setSelectedTournament] = useState<Tournament>(DEMO_TOURNAMENT);
   const [activeTab, setActiveTab] = useState<'TABLE' | 'STATS' | 'MATCHES'>('TABLE');
@@ -316,7 +317,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
               <TextInput
                 style={styles.modalInput}
                 placeholder="e.g. Summer Premier League"
-                placeholderTextColor={COLORS.textTertiary}
+                placeholderTextColor={theme.textTertiary}
                 value={newTourName}
                 onChangeText={setNewTourName}
               />
@@ -353,7 +354,8 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -385,7 +387,7 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
   },
   tourPillTextActive: {
-    color: '#0B0F17',
+    color: COLORS.textInverse,
   },
   tabBar: {
     flexDirection: 'row',
@@ -660,6 +662,6 @@ const styles = StyleSheet.create({
   modalCreateBtnText: {
     fontSize: 14,
     fontWeight: '900',
-    color: '#0B0F17',
+    color: COLORS.textInverse,
   },
 });

@@ -6,8 +6,9 @@ import {
   TouchableOpacity,
   ScrollView,
   Modal,
+  TextInput,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS } from '../constants/theme';
 import { useTheme } from '../constants/ThemeContext';
 import { Header } from '../components/Header';
 import { ScoreBanner } from '../components/ScoreBanner';
@@ -35,6 +36,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
   onOpenDetailedScorecard,
 }) => {
   const { colors: COLORS } = useTheme();
+  const styles = React.useMemo(() => createStyles(COLORS), [COLORS]);
   const [match, setMatch] = useState<Match>(initialMatch);
   const [activeTab, setActiveTab] = useState<'SCORING' | 'SCORECARD' | 'OVERS'>('SCORING');
 
@@ -50,6 +52,11 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
   const [showInningsBreakModal, setShowInningsBreakModal] = useState(false);
   const [showResultModal, setShowResultModal] = useState(false);
   const [pendingExtraType, setPendingExtraType] = useState<ExtraType | null>(null);
+  const [showDlsModal, setShowDlsModal] = useState(false);
+  const [dlsTargetInput, setDlsTargetInput] = useState('');
+  const [dlsOversInput, setDlsOversInput] = useState('');
+
+  const bpo = match.rules?.ballsPerOver || 6;
 
   // Completed over tracking for modal
   const [completedOverData, setCompletedOverData] = useState<{
@@ -94,7 +101,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
     const isOverCompletedNow =
       wasLegalBall &&
       newLegalBalls > prevLegalBalls &&
-      newLegalBalls % 6 === 0;
+      newLegalBalls % bpo === 0;
 
     const updatedInningsList = [...match.innings];
     updatedInningsList[match.currentInningsIndex] = nextInnings;
@@ -104,9 +111,51 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
     let winMargin = match.winMargin;
     let winType = match.winType;
 
-    // Check if match completed or innings break (including Super Over innings 3 -> 4)
+    // Check if match completed or innings break (Limited Overs, Super Over & 4-Innings Test)
     if (nextInnings.isCompleted) {
-      if (match.currentInningsIndex === 0 || match.currentInningsIndex === 2) {
+      if (match.format === 'TEST') {
+        const teamRuns = (tid: string) =>
+          updatedInningsList
+            .filter((i) => i.battingTeamId === tid)
+            .reduce((sum, i) => sum + i.totalRuns, 0);
+
+        if (match.currentInningsIndex <= 1) {
+          updatedStatus = 'INNINGS_BREAK';
+          setShowInningsBreakModal(true);
+        } else if (match.currentInningsIndex === 2) {
+          const bat3Total = teamRuns(nextInnings.battingTeamId);
+          const oppTotal = teamRuns(nextInnings.bowlingTeamId);
+          if (bat3Total < oppTotal) {
+            updatedStatus = 'COMPLETED';
+            winnerId = nextInnings.bowlingTeamId;
+            const diff = oppTotal - bat3Total;
+            winMargin = diff;
+            winType = 'INNINGS_AND_RUNS';
+            setShowResultModal(true);
+          } else {
+            updatedStatus = 'INNINGS_BREAK';
+            setShowInningsBreakModal(true);
+          }
+        } else {
+          const bat4Total = teamRuns(nextInnings.battingTeamId);
+          const bowl4Total = teamRuns(nextInnings.bowlingTeamId);
+          if (bat4Total > bowl4Total) {
+            updatedStatus = 'COMPLETED';
+            winnerId = nextInnings.battingTeamId;
+            winMargin = Math.max(0, (nextInnings.maxWickets ?? 10) - nextInnings.totalWickets);
+            winType = 'WICKETS';
+          } else if (bat4Total < bowl4Total) {
+            updatedStatus = 'COMPLETED';
+            winnerId = nextInnings.bowlingTeamId;
+            winMargin = bowl4Total - bat4Total;
+            winType = 'RUNS';
+          } else {
+            updatedStatus = 'TIED';
+            winType = 'TIE';
+          }
+          setShowResultModal(true);
+        }
+      } else if (match.currentInningsIndex === 0 || match.currentInningsIndex === 2) {
         // 1st innings (or 1st Super Over innings) complete -> trigger innings break
         updatedStatus = 'INNINGS_BREAK';
         setShowInningsBreakModal(true);
@@ -133,7 +182,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
       }
     } else if (isOverCompletedNow) {
       // Over ended, open bowler change modal
-      const overNum = Math.floor(newLegalBalls / 6);
+      const overNum = Math.floor(newLegalBalls / bpo);
       const isMaiden = nextInnings.bowlers[nextInnings.currentBowlerId]?.maidens >
         (currentInnings.bowlers[currentInnings.currentBowlerId]?.maidens || 0);
 
@@ -222,6 +271,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
     wicketType: WicketType;
     dismissedPlayerId: string;
     assistedPlayerId?: string;
+    assistedPlayerName?: string;
     newBatterId: string;
     newBatterName: string;
     runsCompleted?: number;
@@ -239,6 +289,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
         wicketType: data.wicketType,
         dismissedPlayerId: data.dismissedPlayerId,
         assistedPlayerId: data.assistedPlayerId,
+        assistedPlayerName: data.assistedPlayerName,
         newBatterId: data.newBatterId || undefined,
         newBatterName: data.newBatterName || undefined,
       };
@@ -280,7 +331,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
   const handleOpenMidOverBowlerChange = () => {
     setIsMidOverBowlerChange(true);
     setCompletedOverData({
-      overNumber: Math.floor(currentInnings.legalBalls / 6),
+      overNumber: Math.floor(currentInnings.legalBalls / bpo),
       lastBowlerId: currentInnings.currentBowlerId,
       isMaiden: false,
     });
@@ -304,7 +355,8 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
               extraRuns: 5,
               isWicket: false,
               customCommentary: `${CricketScoringEngine.formatOvers(
-                currentInnings.legalBalls
+                currentInnings.legalBalls,
+                bpo
               )}: PENALTY! 5 extra runs awarded to ${battingTeam.shortName}!`,
             },
             match.rules
@@ -323,17 +375,77 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
    */
   const handleEndInnings = () => {
     confirmAction(
-      'End Current Innings',
-      `Close ${battingTeam.name}'s innings at ${currentInnings.totalRuns}/${currentInnings.totalWickets}?`,
+      match.format === 'TEST' ? 'Declare Innings' : 'End Current Innings',
+      `${match.format === 'TEST' ? 'Declare' : 'Close'} ${battingTeam.name}'s innings at ${currentInnings.totalRuns}/${currentInnings.totalWickets}?`,
       async () => {
         const closedInnings: InningsState = {
           ...currentInnings,
           isCompleted: true,
+          isDeclared: match.format === 'TEST',
         };
         await commitInningsUpdate(closedInnings, false);
       },
-      'End Innings'
+      match.format === 'TEST' ? 'Declare' : 'End Innings'
     );
+  };
+
+  /**
+   * Call a Test match a Draw
+   */
+  const handleDrawTestMatch = () => {
+    confirmAction(
+      'Declare Match Drawn',
+      'End this Test match as a Draw?',
+      async () => {
+        const updatedInningsList = match.innings.map((i, idx) =>
+          idx === match.currentInningsIndex ? { ...i, isCompleted: true } : i
+        );
+        const updatedMatch: Match = {
+          ...match,
+          status: 'COMPLETED',
+          winType: 'DRAW',
+          winMargin: undefined,
+          innings: updatedInningsList,
+          updatedAt: new Date().toISOString(),
+        };
+        setMatch(updatedMatch);
+        await DatabaseService.saveMatch(updatedMatch);
+        setShowResultModal(true);
+      },
+      'End as Draw'
+    );
+  };
+
+  /**
+   * Apply DLS / Rain Revised Target & Overs in 2nd innings chase
+   */
+  const handleOpenDlsModal = () => {
+    setDlsTargetInput(
+      (currentInnings.targetRuns ?? (match.innings[0]?.totalRuns || 0) + 1).toString()
+    );
+    setDlsOversInput(currentInnings.totalOvers.toString());
+    setShowDlsModal(true);
+  };
+
+  const handleSaveDlsRevision = async () => {
+    const newTarget = parseInt(dlsTargetInput, 10);
+    const newOvers = parseInt(dlsOversInput, 10);
+    if (!newTarget || newTarget < 1 || !newOvers || newOvers < 1) {
+      showMessage('Invalid Input', 'Enter valid positive numbers for DLS target and overs.');
+      return;
+    }
+    setShowDlsModal(false);
+    const revisedInnings: InningsState = {
+      ...currentInnings,
+      targetRuns: newTarget,
+      totalOvers: newOvers,
+      dlsRevised: true,
+      isCompleted:
+        currentInnings.totalRuns >= newTarget ||
+        currentInnings.legalBalls >= newOvers * bpo ||
+        currentInnings.totalWickets >= (currentInnings.maxWickets ?? 10),
+    };
+    await commitInningsUpdate(revisedInnings, false);
   };
 
   /**
@@ -476,39 +588,59 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
   };
 
   /**
-   * Start 2nd Innings (or Super Over Chase) from InningsBreakModal
+   * Start Next Innings (Limited Overs 2nd Innings, Super Over Chase, or Test 2nd/3rd/4th + Follow-On)
    */
   const handleStartSecondInnings = async (
     strikerId: string,
     nonStrikerId: string,
-    openingBowlerId: string
+    openingBowlerId: string,
+    enforceFollowOn = false
   ) => {
     setShowInningsBreakModal(false);
-    const inn1 = match.innings[match.currentInningsIndex];
-    const isSuperOver = match.currentInningsIndex >= 2;
-    const targetRuns = inn1.totalRuns + 1;
+    const prevInn = match.innings[match.currentInningsIndex];
+    const isSuperOver = match.currentInningsIndex >= 2 && match.format !== 'TEST';
 
-    const team2Batting = inn1.bowlingTeamId === match.team1.id ? match.team1 : match.team2;
-    const team1Bowling = team2Batting.id === match.team1.id ? match.team2 : match.team1;
+    // Default swaps batting/bowling team; Follow-On keeps the previous batting team batting again!
+    const nextBattingTeam = enforceFollowOn
+      ? prevInn.battingTeamId === match.team1.id
+        ? match.team1
+        : match.team2
+      : prevInn.bowlingTeamId === match.team1.id
+      ? match.team1
+      : match.team2;
+    const nextBowlingTeam =
+      nextBattingTeam.id === match.team1.id ? match.team2 : match.team1;
 
-    const strikerPlayer = team2Batting.players!.find((p) => p.id === strikerId);
-    const nonStrikerPlayer = team2Batting.players!.find((p) => p.id === nonStrikerId);
-    const bowlerPlayer = team1Bowling.players!.find((p) => p.id === openingBowlerId);
+    let targetRuns: number | undefined = isSuperOver || match.format !== 'TEST' ? prevInn.totalRuns + 1 : undefined;
+    if (match.format === 'TEST' && match.innings.length === 3) {
+      const bat4Prior = match.innings
+        .filter((i) => i.battingTeamId === nextBattingTeam.id)
+        .reduce((sum, i) => sum + i.totalRuns, 0);
+      const bowl4Total = match.innings
+        .filter((i) => i.battingTeamId === nextBowlingTeam.id)
+        .reduce((sum, i) => sum + i.totalRuns, 0);
+      targetRuns = Math.max(1, bowl4Total - bat4Prior + 1);
+    }
+
+    const strikerPlayer = nextBattingTeam.players!.find((p) => p.id === strikerId);
+    const nonStrikerPlayer = nextBattingTeam.players!.find((p) => p.id === nonStrikerId);
+    const bowlerPlayer = nextBowlingTeam.players!.find((p) => p.id === openingBowlerId);
 
     const nextInningsNum = (match.innings.length + 1) as 1 | 2 | 3 | 4;
     const secondInnings: InningsState = {
       id: `inn_${Date.now()}_${nextInningsNum}`,
       matchId: match.id,
       inningsNumber: nextInningsNum,
-      battingTeamId: team2Batting.id,
-      bowlingTeamId: team1Bowling.id,
+      battingTeamId: nextBattingTeam.id,
+      bowlingTeamId: nextBowlingTeam.id,
       totalRuns: 0,
       totalWickets: 0,
       legalBalls: 0,
       totalOvers: isSuperOver ? 1 : match.totalOvers,
-      maxWickets: isSuperOver ? 2 : Math.max(1, (team2Batting.players?.length || 11) - 1),
+      maxWickets: isSuperOver ? 2 : Math.max(1, (nextBattingTeam.players?.length || 11) - 1),
       isFreeHit: false,
       isCompleted: false,
+      isFollowOn: enforceFollowOn,
       currentStrikerId: strikerId,
       currentNonStrikerId: nonStrikerId,
       currentBowlerId: openingBowlerId,
@@ -610,6 +742,9 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
         const updatedMatch: Match = {
           ...match,
           status: 'LIVE',
+          winnerTeamId: undefined,
+          winMargin: undefined,
+          winType: undefined,
           innings: updatedInningsList,
           updatedAt: new Date().toISOString(),
         };
@@ -648,6 +783,53 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
     setMatch(updatedMatch);
     await DatabaseService.saveMatch(updatedMatch);
   };
+
+  // Compute Test Match Innings Break summary props cleanly
+  const isTestBreak = match.format === 'TEST';
+  const testCanFollowOn =
+    isTestBreak &&
+    match.currentInningsIndex === 1 &&
+    (match.innings[0]?.totalRuns || 0) - currentInnings.totalRuns >= 200;
+
+  let testBreakTargetLabel: string | undefined;
+  let testBreakTargetValue: string | undefined;
+  let testBreakSubtext: string | undefined;
+  let testBreakCta: string | undefined;
+
+  if (isTestBreak) {
+    const tRuns = (tid: string) =>
+      match.innings
+        .filter((i) => i.battingTeamId === tid)
+        .reduce((s, i) => s + i.totalRuns, 0);
+    const batTotal = tRuns(currentInnings.battingTeamId);
+    const bowlTotal = tRuns(currentInnings.bowlingTeamId);
+
+    if (match.currentInningsIndex === 0) {
+      testBreakTargetLabel = `${bowlingTeam.name.toUpperCase()} 1ST INNINGS`;
+      testBreakTargetValue = `TRAIL BY ${currentInnings.totalRuns}`;
+      testBreakSubtext = 'Follow-on threshold is 200+ runs deficit';
+      testBreakCta = 'START 2ND INNINGS';
+    } else if (match.currentInningsIndex === 1) {
+      const diff = bowlTotal - batTotal;
+      testBreakTargetLabel = 'TEST MATCH SITUATION';
+      testBreakTargetValue =
+        diff > 0
+          ? `${battingTeam.shortName} TRAIL BY ${diff}`
+          : diff < 0
+          ? `${battingTeam.shortName} LEAD BY ${Math.abs(diff)}`
+          : 'SCORES LEVEL';
+      testBreakSubtext = testCanFollowOn
+        ? `Deficit >= 200: ${bowlingTeam.shortName} may enforce Follow-On`
+        : `${bowlingTeam.name} prepares to bat 3rd innings`;
+      testBreakCta = `START 3RD INNINGS (${bowlingTeam.shortName})`;
+    } else if (match.currentInningsIndex === 2) {
+      const target4 = Math.max(1, batTotal - bowlTotal + 1);
+      testBreakTargetLabel = `TARGET FOR ${bowlingTeam.name.toUpperCase()}`;
+      testBreakTargetValue = `${target4} RUNS`;
+      testBreakSubtext = '4th Innings Final Test Chase';
+      testBreakCta = 'START 4TH INNINGS (CHASE)';
+    }
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: COLORS.background }]}>
@@ -705,18 +887,36 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
         <ScrollView style={styles.tabContent} showsVerticalScrollIndicator={false}>
           {/* Keypad */}
           {!currentInnings.isCompleted && (
-            <ScoringKeypad
-              onScoreRuns={handleScoreRuns}
-              onExtra={handleExtra}
-              onWicketPress={() => setShowWicketModal(true)}
-              onUndoPress={handleUndo}
-              onManualPress={() => setShowManualModal(true)}
-              onSwapStrikePress={handleSwapStrike}
-              onChangeBowlerPress={handleOpenMidOverBowlerChange}
-              onPenaltyPress={handlePenaltyRuns}
-              onEndInningsPress={handleEndInnings}
-              canUndo={currentInnings.deliveries.length > 0}
-            />
+            <>
+              {(currentInnings.targetRuns !== undefined && match.format !== 'TEST') ||
+              match.format === 'TEST' ? (
+                <View style={styles.modeToolsRow}>
+                  {currentInnings.targetRuns !== undefined && match.format !== 'TEST' && (
+                    <TouchableOpacity style={styles.modeToolBtn} onPress={handleOpenDlsModal}>
+                      <Text style={styles.modeToolBtnText}>☔ DLS REVISE TARGET</Text>
+                    </TouchableOpacity>
+                  )}
+                  {match.format === 'TEST' && (
+                    <TouchableOpacity style={styles.modeToolBtn} onPress={handleDrawTestMatch}>
+                      <Text style={styles.modeToolBtnText}>🤝 DECLARE TEST DRAW</Text>
+                    </TouchableOpacity>
+                  )}
+                </View>
+              ) : null}
+
+              <ScoringKeypad
+                onScoreRuns={handleScoreRuns}
+                onExtra={handleExtra}
+                onWicketPress={() => setShowWicketModal(true)}
+                onUndoPress={handleUndo}
+                onManualPress={() => setShowManualModal(true)}
+                onSwapStrikePress={handleSwapStrike}
+                onChangeBowlerPress={handleOpenMidOverBowlerChange}
+                onPenaltyPress={handlePenaltyRuns}
+                onEndInningsPress={handleEndInnings}
+                canUndo={currentInnings.deliveries.length > 0}
+              />
+            </>
           )}
 
           {currentInnings.isCompleted && (
@@ -724,20 +924,22 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
               <Text style={styles.completedNoticeTitle}>
                 {match.status === 'COMPLETED'
                   ? '🏆 MATCH COMPLETED'
+                  : match.status === 'TIED'
+                  ? '🤝 MATCH TIED'
                   : 'INNINGS COMPLETED'}
               </Text>
               <TouchableOpacity
                 style={styles.viewResultBtn}
                 onPress={() =>
-                  match.status === 'COMPLETED'
+                  match.status === 'COMPLETED' || match.status === 'TIED'
                     ? setShowResultModal(true)
                     : setShowInningsBreakModal(true)
                 }
               >
                 <Text style={styles.viewResultBtnText}>
-                  {match.status === 'COMPLETED'
+                  {match.status === 'COMPLETED' || match.status === 'TIED'
                     ? 'VIEW MATCH RESULT'
-                    : 'START 2ND INNINGS'}
+                    : 'START NEXT INNINGS'}
                 </Text>
               </TouchableOpacity>
             </View>
@@ -768,7 +970,14 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
                         del.runsBatter === 6 && styles.commPillSix,
                       ]}
                     >
-                      <Text style={styles.commPillText}>
+                      <Text
+                        style={[
+                          styles.commPillText,
+                          del.isWicket && { color: '#FFFFFF' },
+                          del.runsBatter === 4 && { color: '#0B0F17' },
+                          del.runsBatter === 6 && { color: COLORS.textInverse },
+                        ]}
+                      >
                         {del.isWicket
                           ? 'W'
                           : del.runsBatter === 0
@@ -829,7 +1038,11 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
               <Text style={styles.extrasValue}>
                 {currentInnings.extras.total} (b {currentInnings.extras.byes}, lb{' '}
                 {currentInnings.extras.legByes}, w {currentInnings.extras.wides}, nb{' '}
-                {currentInnings.extras.noBalls})
+                {currentInnings.extras.noBalls}
+                {currentInnings.extras.penalties > 0
+                  ? `, p ${currentInnings.extras.penalties}`
+                  : ''}
+                )
               </Text>
             </View>
           </View>
@@ -906,7 +1119,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={styles.manhattanContainer}>
                 {Array.from(
-                  { length: Math.ceil(currentInnings.legalBalls / 6) || 1 },
+                  { length: Math.ceil(currentInnings.legalBalls / bpo) || 1 },
                   (_, i) => i
                 ).map((overIdx) => {
                   const dels = currentInnings.deliveries.filter(
@@ -945,7 +1158,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
                         ]}
                       />
                       <Text style={[styles.manhattanOverLabel, { color: COLORS.textTertiary }]}>
-                        Ov {overIdx + 1}
+                        {match.format === '100BALL' ? `S${overIdx + 1}` : `Ov ${overIdx + 1}`}
                       </Text>
                     </View>
                   );
@@ -955,10 +1168,10 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
           </View>
 
           <Text style={[styles.cardSectionTitle, { color: COLORS.primary, marginHorizontal: SPACING.md, marginTop: SPACING.md }]}>
-            OVER-BY-OVER BREAKDOWN
+            {match.format === '100BALL' ? 'SET-BY-SET BREAKDOWN' : 'OVER-BY-OVER BREAKDOWN'}
           </Text>
           {Array.from(
-            { length: Math.ceil(currentInnings.legalBalls / 6) || 1 },
+            { length: Math.ceil(currentInnings.legalBalls / bpo) || 1 },
             (_, i) => i
           ).map((overIdx) => {
             const deliveries = currentInnings.deliveries.filter(
@@ -976,7 +1189,9 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
             return (
               <View key={overIdx} style={styles.overCard}>
                 <View style={styles.overHeader}>
-                  <Text style={styles.overIndexTitle}>Over {overIdx + 1}</Text>
+                  <Text style={styles.overIndexTitle}>
+                    {match.format === '100BALL' ? `Set ${overIdx + 1}` : `Over ${overIdx + 1}`}
+                  </Text>
                   <Text style={styles.overBowlerName}>{bowler}</Text>
                   <Text style={styles.overRunsSummary}>
                     {runsInOver} runs • {wicketsInOver} wkt
@@ -993,7 +1208,14 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
                         del.runsBatter === 6 && styles.commPillSix,
                       ]}
                     >
-                      <Text style={styles.overBallPillText}>
+                      <Text
+                        style={[
+                          styles.overBallPillText,
+                          del.isWicket && { color: '#FFFFFF' },
+                          del.runsBatter === 4 && { color: '#0B0F17' },
+                          del.runsBatter === 6 && { color: COLORS.textInverse },
+                        ]}
+                      >
                         {del.isWicket
                           ? 'W'
                           : del.runsBatter === 0
@@ -1027,6 +1249,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
       <ManualScoreModal
         visible={showManualModal}
         innings={currentInnings}
+        ballsPerOver={bpo}
         onSave={handleSaveManual}
         onClose={() => setShowManualModal(false)}
       />
@@ -1051,7 +1274,14 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
         firstInnings={match.innings[match.currentInningsIndex]}
         battingTeam1={battingTeam}
         bowlingTeam2={bowlingTeam}
-        onStartSecondInnings={handleStartSecondInnings}
+        ballsPerOver={bpo}
+        targetLabelOverride={testBreakTargetLabel}
+        targetValueOverride={testBreakTargetValue}
+        subtextOverride={testBreakSubtext}
+        ctaLabelOverride={testBreakCta}
+        canFollowOn={testCanFollowOn}
+        onEnforceFollowOn={(s, ns, bw) => handleStartSecondInnings(s, ns, bw, true)}
+        onStartSecondInnings={(s, ns, bw) => handleStartSecondInnings(s, ns, bw, false)}
       />
 
       <MatchResultModal
@@ -1147,11 +1377,63 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
           </View>
         </View>
       </Modal>
+
+      {/* DLS / Rain Target Revision Modal */}
+      <Modal
+        visible={showDlsModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowDlsModal(false)}
+      >
+        <View style={styles.extraModalOverlay}>
+          <View style={styles.extraModalCard}>
+            <Text style={styles.extraModalTitle}>☔ DLS / RAIN TARGET REVISION</Text>
+            <Text style={styles.extraModalSub}>
+              Adjust revised chase target runs and total overs for this innings:
+            </Text>
+            <View style={{ flexDirection: 'row', gap: 10, marginBottom: SPACING.md }}>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.extrasLabel}>Revised Target Runs</Text>
+                <TextInput
+                  style={styles.dlsInput}
+                  keyboardType="number-pad"
+                  value={dlsTargetInput}
+                  onChangeText={setDlsTargetInput}
+                />
+              </View>
+              <View style={{ flex: 1 }}>
+                <Text style={styles.extrasLabel}>Revised Overs</Text>
+                <TextInput
+                  style={styles.dlsInput}
+                  keyboardType="number-pad"
+                  value={dlsOversInput}
+                  onChangeText={setDlsOversInput}
+                />
+              </View>
+            </View>
+            <View style={{ flexDirection: 'row', gap: 10 }}>
+              <TouchableOpacity
+                style={[styles.extraCancelBtn, { flex: 1 }]}
+                onPress={() => setShowDlsModal(false)}
+              >
+                <Text style={styles.extraCancelText}>CANCEL</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.viewResultBtn, { flex: 1, alignItems: 'center' }]}
+                onPress={handleSaveDlsRevision}
+              >
+                <Text style={styles.viewResultBtnText}>APPLY DLS</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: COLORS.background,
@@ -1209,7 +1491,40 @@ const styles = StyleSheet.create({
   viewResultBtnText: {
     fontSize: 13,
     fontWeight: '900',
-    color: '#0B0F17',
+    color: COLORS.textInverse,
+  },
+  modeToolsRow: {
+    flexDirection: 'row',
+    gap: 8,
+    marginHorizontal: SPACING.md,
+    marginTop: SPACING.sm,
+  },
+  modeToolBtn: {
+    flex: 1,
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.primary,
+    borderRadius: RADIUS.md,
+    paddingVertical: 8,
+    alignItems: 'center',
+  },
+  modeToolBtnText: {
+    fontSize: 11,
+    fontWeight: '900',
+    color: COLORS.primary,
+    letterSpacing: 0.5,
+  },
+  dlsInput: {
+    backgroundColor: COLORS.surface,
+    borderWidth: 1,
+    borderColor: COLORS.cardBorder,
+    borderRadius: RADIUS.md,
+    paddingHorizontal: SPACING.md,
+    height: 44,
+    color: COLORS.textPrimary,
+    fontSize: 16,
+    fontWeight: '800',
+    marginTop: 6,
   },
   commentarySection: {
     paddingHorizontal: SPACING.md,

@@ -130,6 +130,7 @@ export interface Delivery {
   wicketType?: WicketType;
   dismissedPlayerId?: string;
   assistedPlayerId?: string;
+  assistedPlayerName?: string;
   newBatterId?: string;
   newBatterName?: string;
   strikerRunsBefore: number;
@@ -149,7 +150,10 @@ export interface InningsState {
   legalBalls: number;
   totalOvers: number; // e.g. 20
   maxWickets?: number; // default 10 for 11-player XI
-  isFreeHit?: boolean; // T20I Free Hit active for next delivery
+  isFreeHit?: boolean; // T20I/ODI Free Hit active for next delivery
+  isDeclared?: boolean; // Test match declaration
+  isFollowOn?: boolean; // Test match follow-on innings
+  dlsRevised?: boolean; // Rain-shortened DLS revised target/overs
   isCompleted: boolean;
   currentStrikerId: string;
   currentNonStrikerId: string;
@@ -191,7 +195,7 @@ export interface Match {
   status: MatchStatus;
   winnerTeamId?: string;
   winMargin?: number;
-  winType?: 'RUNS' | 'WICKETS' | 'TIE' | 'SUPER_OVER' | 'NO_RESULT';
+  winType?: 'RUNS' | 'WICKETS' | 'INNINGS_AND_RUNS' | 'TIE' | 'SUPER_OVER' | 'DRAW' | 'NO_RESULT';
   playerOfTheMatchId?: string;
   currentInningsIndex: number; // 0 for 1st innings, 1 for 2nd innings
   innings: InningsState[];

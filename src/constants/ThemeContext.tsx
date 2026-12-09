@@ -2,7 +2,7 @@ import React, { createContext, useContext, useState, useEffect } from 'react';
 import { Platform } from 'react-native';
 import { THEMES, ThemeId, ThemeColors } from './theme';
 
-const THEME_STORAGE_KEY = 'boundary_theme_id_v1';
+const THEME_STORAGE_KEY = 'boundary_theme_id_v2';
 
 interface ThemeContextValue {
   themeId: ThemeId;
@@ -11,13 +11,13 @@ interface ThemeContextValue {
 }
 
 const ThemeContext = createContext<ThemeContextValue>({
-  themeId: 'EMERALD',
-  colors: THEMES.EMERALD.colors,
+  themeId: 'ICC_NIGHT',
+  colors: THEMES.ICC_NIGHT.colors,
   setThemeId: () => {},
 });
 
 export const ThemeProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [themeId, setThemeIdState] = useState<ThemeId>('EMERALD');
+  const [themeId, setThemeIdState] = useState<ThemeId>('ICC_NIGHT');
 
   useEffect(() => {
     if (Platform.OS === 'web' && typeof window !== 'undefined' && window.localStorage) {

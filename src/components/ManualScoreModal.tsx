@@ -8,13 +8,15 @@ import {
   ScrollView,
   TextInput,
 } from 'react-native';
-import { COLORS, SPACING, RADIUS } from '../constants/theme';
+import { ThemeColors, SPACING, RADIUS } from '../constants/theme';
+import { useTheme } from '../constants/ThemeContext';
 import { InningsState, BatterStats, BowlerStats } from '../types';
 import { confirmAction, showMessage } from '../utils/alerts';
 
 interface ManualScoreModalProps {
   visible: boolean;
   innings: InningsState;
+  ballsPerOver?: number;
   onSave: (updatedInnings: InningsState) => void;
   onClose: () => void;
 }
@@ -22,16 +24,21 @@ interface ManualScoreModalProps {
 export const ManualScoreModal: React.FC<ManualScoreModalProps> = ({
   visible,
   innings,
+  ballsPerOver = 6,
   onSave,
   onClose,
 }) => {
+  const { colors: COLORS } = useTheme();
+  const styles = React.useMemo(() => createStyles(COLORS), [COLORS]);
+  const bpo = ballsPerOver || 6;
+
   const [totalRuns, setTotalRuns] = useState<string>(innings.totalRuns.toString());
   const [totalWickets, setTotalWickets] = useState<string>(innings.totalWickets.toString());
   const [completedOvers, setCompletedOvers] = useState<string>(
-    Math.floor(innings.legalBalls / 6).toString()
+    Math.floor(innings.legalBalls / bpo).toString()
   );
   const [ballsInOver, setBallsInOver] = useState<string>(
-    (innings.legalBalls % 6).toString()
+    (innings.legalBalls % bpo).toString()
   );
 
   // Extras
@@ -48,8 +55,8 @@ export const ManualScoreModal: React.FC<ManualScoreModalProps> = ({
     if (visible) {
       setTotalRuns(innings.totalRuns.toString());
       setTotalWickets(innings.totalWickets.toString());
-      setCompletedOvers(Math.floor(innings.legalBalls / 6).toString());
-      setBallsInOver((innings.legalBalls % 6).toString());
+      setCompletedOvers(Math.floor(innings.legalBalls / bpo).toString());
+      setBallsInOver((innings.legalBalls % bpo).toString());
       setWides(innings.extras.wides.toString());
       setNoBalls(innings.extras.noBalls.toString());
       setByes(innings.extras.byes.toString());
@@ -57,7 +64,7 @@ export const ManualScoreModal: React.FC<ManualScoreModalProps> = ({
       setBatters({ ...innings.batters });
       setBowlers({ ...innings.bowlers });
     }
-  }, [visible, innings]);
+  }, [visible, innings, bpo]);
 
   const updateBatter = (playerId: string, field: keyof BatterStats, value: number) => {
     setBatters((prev) => {
@@ -76,8 +83,8 @@ export const ManualScoreModal: React.FC<ManualScoreModalProps> = ({
       const bw = prev[playerId];
       if (!bw) return prev;
       const updated = { ...bw, [field]: value };
-      const overs = Math.floor(updated.ballsBowled / 6) + (updated.ballsBowled % 6) / 6;
-      updated.overs = Number(`${Math.floor(updated.ballsBowled / 6)}.${updated.ballsBowled % 6}`);
+      const overs = Math.floor(updated.ballsBowled / bpo) + (updated.ballsBowled % bpo) / bpo;
+      updated.overs = Number(`${Math.floor(updated.ballsBowled / bpo)}.${updated.ballsBowled % bpo}`);
       updated.economy = overs > 0 ? Number((updated.runsConceded / overs).toFixed(2)) : 0;
       return { ...prev, [playerId]: updated };
     });
@@ -95,8 +102,8 @@ export const ManualScoreModal: React.FC<ManualScoreModalProps> = ({
     const lbNum = parseInt(legByes, 10) || 0;
 
     // Validation checks
-    if (ballsNum > 5) {
-      showMessage('Validation Error', 'Balls in current over must be between 0 and 5.');
+    if (ballsNum >= bpo) {
+      showMessage('Validation Error', `Balls in current over must be between 0 and ${bpo - 1}.`);
       return;
     }
 
@@ -105,9 +112,9 @@ export const ManualScoreModal: React.FC<ManualScoreModalProps> = ({
       return;
     }
 
-    const calculatedBalls = oversNum * 6 + ballsNum;
+    const calculatedBalls = oversNum * bpo + ballsNum;
     const sumBatterRuns = Object.values(batters).reduce((sum, b) => sum + b.runs, 0);
-    const sumExtras = wNum + nbNum + bNum + lbNum;
+    const sumExtras = wNum + nbNum + bNum + lbNum + (innings.extras.penalties || 0);
 
     // Warning about inconsistency if batter runs + extras != total runs
     if (sumBatterRuns + sumExtras !== runsNum) {
@@ -359,7 +366,8 @@ export const ManualScoreModal: React.FC<ManualScoreModalProps> = ({
   );
 };
 
-const styles = StyleSheet.create({
+const createStyles = (COLORS: ThemeColors) =>
+  StyleSheet.create({
   overlay: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.85)',
@@ -491,7 +499,7 @@ const styles = StyleSheet.create({
   saveBtnText: {
     fontSize: 14,
     fontWeight: '900',
-    color: '#0B0F17',
+    color: COLORS.textInverse,
     letterSpacing: 1,
   },
 });

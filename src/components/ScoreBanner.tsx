@@ -18,9 +18,10 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
 }) => {
   const { colors: COLORS } = useTheme();
 
+  const bpo = match.rules?.ballsPerOver || 6;
   const batTeam = innings.battingTeamId === match.team1.id ? match.team1 : match.team2;
-  const oversStr = CricketScoringEngine.formatOvers(innings.legalBalls);
-  const crr = CricketScoringEngine.calculateCRR(innings.totalRuns, innings.legalBalls);
+  const oversStr = CricketScoringEngine.formatOvers(innings.legalBalls, bpo);
+  const crr = CricketScoringEngine.calculateCRR(innings.totalRuns, innings.legalBalls, bpo);
 
   const striker = innings.batters[innings.currentStrikerId] || {
     name: 'Striker',
@@ -49,25 +50,41 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
     economy: 0,
   };
 
-  // Target calculation if chasing
+  // Target calculation if chasing (Limited overs or 4th Test innings)
   let targetInfo: { required: number; remainingBalls: number; rrr: number } | null = null;
   if (innings.targetRuns !== undefined) {
     const required = Math.max(0, innings.targetRuns - innings.totalRuns);
-    const totalMatchBalls = innings.totalOvers * 6;
+    const totalMatchBalls = innings.totalOvers * bpo;
     const remainingBalls = Math.max(0, totalMatchBalls - innings.legalBalls);
     const rrr = CricketScoringEngine.calculateRRR(
       innings.targetRuns,
       innings.totalRuns,
-      remainingBalls
+      remainingBalls,
+      bpo
     );
     targetInfo = { required, remainingBalls, rrr };
   }
 
-  // Deliveries of ONLY the current over
+  // Test Match Lead / Trail calculation (Innings 2 or 3 before target is set)
+  let testStatusText: string | null = null;
+  if (match.format === 'TEST' && innings.inningsNumber >= 2 && !innings.targetRuns) {
+    const batTotal = match.innings
+      .filter((i) => i.battingTeamId === innings.battingTeamId)
+      .reduce((acc, i) => acc + (i.id === innings.id ? innings.totalRuns : i.totalRuns), 0);
+    const bowlTotal = match.innings
+      .filter((i) => i.battingTeamId === innings.bowlingTeamId)
+      .reduce((acc, i) => acc + i.totalRuns, 0);
+    const diff = batTotal - bowlTotal;
+    if (diff > 0) testStatusText = `LEAD BY ${diff} RUNS`;
+    else if (diff < 0) testStatusText = `TRAIL BY ${Math.abs(diff)} RUNS`;
+    else testStatusText = 'SCORES LEVEL';
+  }
+
+  // Deliveries of ONLY the current over (handles 6-ball overs and 5-ball 100-Ball sets)
   const currentOverIndex =
-    innings.isCompleted && innings.legalBalls > 0 && innings.legalBalls % 6 === 0
-      ? Math.floor((innings.legalBalls - 1) / 6)
-      : Math.floor(innings.legalBalls / 6);
+    innings.isCompleted && innings.legalBalls > 0 && innings.legalBalls % bpo === 0
+      ? Math.floor((innings.legalBalls - 1) / bpo)
+      : Math.floor(innings.legalBalls / bpo);
 
   const currentOverDeliveries = innings.deliveries.filter(
     (d) => d.overNumber === currentOverIndex
@@ -75,16 +92,29 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
   const legalBallsInCurrentOver = currentOverDeliveries.filter(
     (d) => d.isLegalDelivery
   ).length;
-  const remainingSlotsInOver = Math.max(0, 6 - legalBallsInCurrentOver);
+  const remainingSlotsInOver = Math.max(0, bpo - legalBallsInCurrentOver);
 
-  // T20I Powerplay (Overs 1-6)
-  const isT20Powerplay =
-    match.format === 'T20' &&
-    innings.totalOvers === 20 &&
-    currentOverIndex < 6 &&
-    !innings.isCompleted;
+  // ICC International Powerplay Phase Indicators
+  let powerplayLabel: string | null = null;
+  if (!innings.isCompleted) {
+    if (match.format === 'T20' && innings.totalOvers === 20 && currentOverIndex < 6) {
+      powerplayLabel = 'P1';
+    } else if (match.format === 'T10' && innings.totalOvers === 10 && currentOverIndex < 3) {
+      powerplayLabel = 'P1';
+    } else if (match.format === 'ODI' && innings.totalOvers === 50) {
+      if (currentOverIndex < 10) powerplayLabel = 'P1';
+      else if (currentOverIndex < 40) powerplayLabel = 'P2';
+      else if (currentOverIndex < 50) powerplayLabel = 'P3';
+    } else if (match.format === '100BALL' && currentOverIndex < 5) {
+      powerplayLabel = 'P1';
+    }
+  }
 
-  const isSuperOver = innings.totalOvers === 1 && innings.inningsNumber >= 3;
+  const isSuperOver = innings.totalOvers === 1 && innings.inningsNumber >= 3 && match.format !== 'TEST';
+  const ballsLeft100 =
+    match.format === '100BALL'
+      ? Math.max(0, innings.totalOvers * bpo - innings.legalBalls)
+      : null;
 
   const partnershipRuns = innings.currentPartnership?.totalRuns ?? 0;
   const partnershipBalls = innings.currentPartnership?.balls ?? 0;
@@ -156,17 +186,23 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
             ]}
           >
             <Text style={[styles.inningsPillText, { color: COLORS.textSecondary }]}>
-              {isSuperOver ? 'SUPER OVER' : `INN ${innings.inningsNumber}`}
+              {isSuperOver
+                ? 'SUPER OVER'
+                : innings.isFollowOn
+                ? `INN ${innings.inningsNumber} (F/O)`
+                : `INN ${innings.inningsNumber}`}
             </Text>
           </View>
-          {isT20Powerplay && (
+          {powerplayLabel && (
             <View
               style={[
                 styles.powerplayPill,
                 { backgroundColor: COLORS.secondaryMuted, borderColor: COLORS.secondary },
               ]}
             >
-              <Text style={[styles.powerplayPillText, { color: COLORS.secondary }]}>P1</Text>
+              <Text style={[styles.powerplayPillText, { color: COLORS.secondary }]}>
+                {powerplayLabel}
+              </Text>
             </View>
           )}
           {innings.isFreeHit && !innings.isCompleted && (
@@ -199,12 +235,23 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
             </Text>
           </Text>
           <Text style={[styles.oversCounterText, { color: COLORS.textSecondary }]}>
-            ({oversStr}{' '}
-            <Text style={{ color: COLORS.textTertiary }}>/ {innings.totalOvers} ov</Text>)
+            {match.format === 'TEST' ? (
+              `(${oversStr} ov)`
+            ) : ballsLeft100 !== null ? (
+              <>
+                ({innings.legalBalls}b{' '}
+                <Text style={{ color: COLORS.textTertiary }}>• {ballsLeft100}b left</Text>)
+              </>
+            ) : (
+              <>
+                ({oversStr}{' '}
+                <Text style={{ color: COLORS.textTertiary }}>/ {innings.totalOvers} ov</Text>)
+              </>
+            )}
           </Text>
         </View>
 
-        {targetInfo && (
+        {targetInfo ? (
           <View
             style={[
               styles.targetBanner,
@@ -212,20 +259,36 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
             ]}
           >
             <Text style={[styles.targetMain, { color: COLORS.textPrimary }]}>
-              Need <Text style={{ color: COLORS.primary, fontWeight: '900' }}>{targetInfo.required}</Text> in{' '}
-              {targetInfo.remainingBalls}b
+              Need <Text style={{ color: COLORS.primary, fontWeight: '900' }}>{targetInfo.required}</Text>
+              {match.format !== 'TEST' ? ` in ${targetInfo.remainingBalls}b` : ' to win'}
             </Text>
             <Text style={[styles.targetSub, { color: COLORS.textTertiary }]}>
-              RRR: {targetInfo.rrr} • Target: {innings.targetRuns}
+              {match.format !== 'TEST' ? `RRR: ${targetInfo.rrr} • ` : ''}
+              Target: {innings.targetRuns}
+              {innings.dlsRevised ? ' (DLS)' : ''}
             </Text>
           </View>
-        )}
+        ) : testStatusText ? (
+          <View
+            style={[
+              styles.targetBanner,
+              { backgroundColor: COLORS.surface, borderColor: COLORS.cardBorder },
+            ]}
+          >
+            <Text style={[styles.targetMain, { color: COLORS.primary, fontWeight: '900' }]}>
+              {testStatusText}
+            </Text>
+            <Text style={[styles.targetSub, { color: COLORS.textTertiary }]}>
+              TEST • INNINGS {innings.inningsNumber}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
       {/* Current Over Deliveries */}
       <View style={[styles.timelineRow, { borderColor: COLORS.cardBorder }]}>
         <Text style={[styles.timelineTitle, { color: COLORS.textTertiary }]}>
-          OVER {currentOverIndex + 1}
+          {match.format === '100BALL' ? `SET ${currentOverIndex + 1}` : `OVER ${currentOverIndex + 1}`}
         </Text>
         <View style={styles.ballBubblesRow}>
           {currentOverDeliveries.map((del, i) => renderBallBubble(del, i))}
