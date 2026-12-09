@@ -142,6 +142,7 @@ function AppContent() {
               <HomeScreen
                 refreshTrigger={refreshTrigger}
                 onNewMatch={() => setCurrentScreen('NEW_MATCH')}
+                onQuickMatchStarted={handleMatchCreated}
                 onOpenMatch={handleOpenMatch}
                 onOpenTournament={() => setCurrentTab('TOURNAMENTS')}
                 onOpenSettings={() => setCurrentTab('SETTINGS')}
@@ -175,93 +176,52 @@ function AppContent() {
           </View>
         )}
 
-        {/* Persistent Bottom Navigation Bar */}
+        {/* Floating Glass Broadcast Dock */}
         {currentScreen === 'MAIN_TAB' && (
-          <View
-            style={[
-              styles.bottomNav,
-              { backgroundColor: theme.card, borderTopColor: theme.cardBorder },
-            ]}
-          >
-            <TouchableOpacity
-              style={styles.navItem}
-              onPress={() => setCurrentTab('HOME')}
+          <View style={styles.dockWrapper} pointerEvents="box-none">
+            <View
+              style={[
+                styles.bottomDock,
+                { backgroundColor: theme.card, borderColor: theme.cardBorder },
+              ]}
             >
-              <Ionicons
-                name={currentTab === 'HOME' ? 'home' : 'home-outline'}
-                size={22}
-                color={currentTab === 'HOME' ? theme.primary : theme.textTertiary}
-              />
-              <Text
-                style={[
-                  styles.navText,
-                  { color: currentTab === 'HOME' ? theme.primary : theme.textTertiary },
-                  currentTab === 'HOME' && { fontWeight: '900' },
-                ]}
-              >
-                Home
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.navItem}
-              onPress={() => setCurrentTab('MATCHES')}
-            >
-              <Ionicons
-                name={currentTab === 'MATCHES' ? 'baseball' : 'baseball-outline'}
-                size={22}
-                color={currentTab === 'MATCHES' ? theme.primary : theme.textTertiary}
-              />
-              <Text
-                style={[
-                  styles.navText,
-                  { color: currentTab === 'MATCHES' ? theme.primary : theme.textTertiary },
-                  currentTab === 'MATCHES' && { fontWeight: '900' },
-                ]}
-              >
-                Matches
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.navItem}
-              onPress={() => setCurrentTab('TOURNAMENTS')}
-            >
-              <Ionicons
-                name={currentTab === 'TOURNAMENTS' ? 'trophy' : 'trophy-outline'}
-                size={22}
-                color={currentTab === 'TOURNAMENTS' ? theme.primary : theme.textTertiary}
-              />
-              <Text
-                style={[
-                  styles.navText,
-                  { color: currentTab === 'TOURNAMENTS' ? theme.primary : theme.textTertiary },
-                  currentTab === 'TOURNAMENTS' && { fontWeight: '900' },
-                ]}
-              >
-                Tournaments
-              </Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.navItem}
-              onPress={() => setCurrentTab('SETTINGS')}
-            >
-              <Ionicons
-                name={currentTab === 'SETTINGS' ? 'settings' : 'settings-outline'}
-                size={22}
-                color={currentTab === 'SETTINGS' ? theme.primary : theme.textTertiary}
-              />
-              <Text
-                style={[
-                  styles.navText,
-                  { color: currentTab === 'SETTINGS' ? theme.primary : theme.textTertiary },
-                  currentTab === 'SETTINGS' && { fontWeight: '900' },
-                ]}
-              >
-                Settings
-              </Text>
-            </TouchableOpacity>
+              {(
+                [
+                  { id: 'HOME' as Tab, label: 'Hub', activeIcon: 'planet', icon: 'planet-outline' },
+                  { id: 'MATCHES' as Tab, label: 'Arena', activeIcon: 'baseball', icon: 'baseball-outline' },
+                  { id: 'TOURNAMENTS' as Tab, label: 'Pulse', activeIcon: 'stats-chart', icon: 'stats-chart-outline' },
+                  { id: 'SETTINGS' as Tab, label: 'Studio', activeIcon: 'color-palette', icon: 'color-palette-outline' },
+                ] as const
+              ).map((tab) => {
+                const isActive = currentTab === tab.id;
+                return (
+                  <TouchableOpacity
+                    key={tab.id}
+                    style={[
+                      styles.dockItem,
+                      isActive && { backgroundColor: theme.primaryMuted },
+                    ]}
+                    onPress={() => setCurrentTab(tab.id)}
+                    activeOpacity={0.8}
+                  >
+                    <Ionicons
+                      name={(isActive ? tab.activeIcon : tab.icon) as any}
+                      size={19}
+                      color={isActive ? theme.primary : theme.textTertiary}
+                    />
+                    <Text
+                      style={[
+                        styles.navText,
+                        { color: isActive ? theme.primary : theme.textTertiary },
+                        isActive && { fontWeight: '900' },
+                      ]}
+                    >
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
           </View>
         )}
         </View>
@@ -313,19 +273,33 @@ const styles = StyleSheet.create({
     color: COLORS.textSecondary,
     marginTop: 6,
   },
-  bottomNav: {
-    flexDirection: 'row',
-    backgroundColor: COLORS.card,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.cardBorder,
-    paddingVertical: 10,
-    paddingHorizontal: SPACING.sm,
-    justifyContent: 'space-around',
+  dockWrapper: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 12,
+    paddingHorizontal: SPACING.md,
   },
-  navItem: {
+  bottomDock: {
+    flexDirection: 'row',
+    borderWidth: 1,
+    borderRadius: 24,
+    paddingVertical: 7,
+    paddingHorizontal: 8,
+    justifyContent: 'space-between',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.35,
+    shadowRadius: 16,
+    elevation: 12,
+  },
+  dockItem: {
+    flex: 1,
     alignItems: 'center',
-    gap: 3,
-    minWidth: 64,
+    justifyContent: 'center',
+    paddingVertical: 6,
+    borderRadius: 16,
+    gap: 2,
   },
   navText: {
     fontSize: 10,

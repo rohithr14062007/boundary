@@ -55,7 +55,7 @@ export const Header: React.FC<HeaderProps> = ({
           <View
             style={[
               styles.logoBadge,
-              { backgroundColor: COLORS.card, borderColor: COLORS.cardBorder },
+              { backgroundColor: COLORS.primaryMuted, borderColor: COLORS.cardBorderAccent },
             ]}
           >
             <Text style={styles.logoEmoji}>🏏</Text>
@@ -63,7 +63,12 @@ export const Header: React.FC<HeaderProps> = ({
         )}
 
         <View style={styles.titleContainer}>
-          <Text style={[styles.titleText, { color: COLORS.textPrimary }]}>{title}</Text>
+          <View style={styles.titleRow}>
+            <Text style={[styles.titleText, { color: COLORS.textPrimary }]}>{title}</Text>
+            <View style={[styles.proTag, { backgroundColor: COLORS.primary }]}>
+              <Text style={[styles.proTagText, { color: COLORS.textInverse }]}>PRO</Text>
+            </View>
+          </View>
           {subtitle ? (
             <Text style={[styles.subtitleText, { color: COLORS.textSecondary }]}>{subtitle}</Text>
           ) : (
@@ -122,6 +127,21 @@ const styles = StyleSheet.create({
   },
   titleContainer: {
     justifyContent: 'center',
+  },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  proTag: {
+    paddingHorizontal: 5,
+    paddingVertical: 1,
+    borderRadius: 4,
+  },
+  proTagText: {
+    fontSize: 8,
+    fontWeight: '900',
+    letterSpacing: 0.6,
   },
   titleText: {
     fontSize: 18,

@@ -4,6 +4,7 @@ import { SPACING, RADIUS, SHADOWS } from '../constants/theme';
 import { useTheme } from '../constants/ThemeContext';
 import { Match, InningsState, Delivery } from '../types';
 import { CricketScoringEngine } from '../scoring/scoringEngine';
+import { TelemetryService } from '../services/telemetryService';
 
 interface ScoreBannerProps {
   match: Match;
@@ -114,6 +115,12 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
   const ballsLeft100 =
     match.format === '100BALL'
       ? Math.max(0, innings.totalOvers * bpo - innings.legalBalls)
+      : null;
+
+  const winProb = TelemetryService.calculateWinProbability(match, innings);
+  const projected =
+    innings.targetRuns === undefined && match.format !== 'TEST' && !innings.isCompleted
+      ? TelemetryService.calculateProjectedScores(innings, bpo)
       : null;
 
   const partnershipRuns = innings.currentPartnership?.totalRuns ?? 0;
@@ -413,6 +420,49 @@ export const ScoreBanner: React.FC<ScoreBannerProps> = ({
           Extras: <Text style={{ color: COLORS.textPrimary, fontWeight: '800' }}>{innings.extras.total}</Text>
         </Text>
       </View>
+
+      {/* Projected Totals (1st Innings) */}
+      {projected && innings.legalBalls > 0 && (
+        <View style={[styles.projectedStrip, { backgroundColor: COLORS.surface, borderColor: COLORS.cardBorder }]}>
+          <Text style={[styles.projectedLabel, { color: COLORS.textTertiary }]}>PROJECTED</Text>
+          <Text style={[styles.projectedVal, { color: COLORS.primary }]}>
+            @{projected.crr} CRR: {projected.atCrr}
+          </Text>
+          <Text style={[styles.projectedSep, { color: COLORS.textTertiary }]}>•</Text>
+          <Text style={[styles.projectedVal, { color: COLORS.textSecondary }]}>@8: {projected.at8}</Text>
+          <Text style={[styles.projectedSep, { color: COLORS.textTertiary }]}>•</Text>
+          <Text style={[styles.projectedVal, { color: COLORS.textSecondary }]}>@10: {projected.at10}</Text>
+        </View>
+      )}
+
+      {/* Live Win Probability & Momentum Bar */}
+      <View style={styles.winProbBox}>
+        <View style={styles.winProbHeader}>
+          <Text style={[styles.winProbTeam, { color: COLORS.textPrimary }]}>
+            {winProb.team1Name} <Text style={{ color: COLORS.primary }}>{winProb.team1Pct}%</Text>
+          </Text>
+          <Text style={[styles.winProbStatus, { color: COLORS.textTertiary }]}>
+            {winProb.statusLabel}
+          </Text>
+          <Text style={[styles.winProbTeam, { color: COLORS.textPrimary }]}>
+            <Text style={{ color: COLORS.secondary }}>{winProb.team2Pct}%</Text> {winProb.team2Name}
+          </Text>
+        </View>
+        <View style={[styles.winProbTrack, { backgroundColor: COLORS.surface }]}>
+          <View
+            style={[
+              styles.winProbFillLeft,
+              { width: `${winProb.team1Pct}%`, backgroundColor: match.team1.color || COLORS.primary },
+            ]}
+          />
+          <View
+            style={[
+              styles.winProbFillRight,
+              { width: `${winProb.team2Pct}%`, backgroundColor: match.team2.color || COLORS.secondary },
+            ]}
+          />
+        </View>
+      </View>
     </View>
   );
 };
@@ -663,5 +713,59 @@ const styles = StyleSheet.create({
   metaFooterText: {
     fontSize: 11,
     fontWeight: '600',
+  },
+  projectedStrip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: RADIUS.sm,
+    borderWidth: 1,
+  },
+  projectedLabel: {
+    fontSize: 9,
+    fontWeight: '900',
+    letterSpacing: 0.8,
+  },
+  projectedVal: {
+    fontSize: 10,
+    fontWeight: '800',
+    fontVariant: ['tabular-nums'],
+  },
+  projectedSep: {
+    fontSize: 10,
+  },
+  winProbBox: {
+    marginTop: 8,
+  },
+  winProbHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  winProbTeam: {
+    fontSize: 10,
+    fontWeight: '900',
+    fontVariant: ['tabular-nums'],
+  },
+  winProbStatus: {
+    fontSize: 9,
+    fontWeight: '800',
+    letterSpacing: 0.8,
+  },
+  winProbTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: 'hidden',
+    flexDirection: 'row',
+  },
+  winProbFillLeft: {
+    height: '100%',
+  },
+  winProbFillRight: {
+    height: '100%',
   },
 });

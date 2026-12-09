@@ -53,6 +53,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
   const [showResultModal, setShowResultModal] = useState(false);
   const [pendingExtraType, setPendingExtraType] = useState<ExtraType | null>(null);
   const [showDlsModal, setShowDlsModal] = useState(false);
+  const [showEditLastModal, setShowEditLastModal] = useState(false);
   const [dlsTargetInput, setDlsTargetInput] = useState('');
   const [dlsOversInput, setDlsOversInput] = useState('');
 
@@ -784,6 +785,50 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
     await DatabaseService.saveMatch(updatedMatch);
   };
 
+  /**
+   * Edit / Replace the very last delivery without corrupting stats
+   */
+  const handleReplaceLastDelivery = async (
+    runsBatter: number,
+    extraType: ExtraType,
+    extraRuns: number
+  ) => {
+    setShowEditLastModal(false);
+    if (currentInnings.deliveries.length === 0) return;
+
+    try {
+      const restored = CricketScoringEngine.undoLastDelivery(
+        currentInnings,
+        match.rules
+      );
+      const nextInnings = CricketScoringEngine.processBall(
+        restored,
+        {
+          runsBatter,
+          extraType,
+          extraRuns,
+          isWicket: false,
+        },
+        match.rules
+      );
+      const updatedList = [...match.innings];
+      updatedList[match.currentInningsIndex] = nextInnings;
+      const updatedMatch: Match = {
+        ...match,
+        status: nextInnings.isCompleted ? match.status : 'LIVE',
+        winnerTeamId: nextInnings.isCompleted ? match.winnerTeamId : undefined,
+        winMargin: nextInnings.isCompleted ? match.winMargin : undefined,
+        winType: nextInnings.isCompleted ? match.winType : undefined,
+        innings: updatedList,
+        updatedAt: new Date().toISOString(),
+      };
+      setMatch(updatedMatch);
+      await DatabaseService.saveMatch(updatedMatch);
+    } catch (err: any) {
+      showMessage('Edit Error', err.message);
+    }
+  };
+
   // Compute Test Match Innings Break summary props cleanly
   const isTestBreak = match.format === 'TEST';
   const testCanFollowOn =
@@ -860,6 +905,8 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
       >
         {(['SCORING', 'SCORECARD', 'OVERS'] as const).map((tab) => {
           const isActive = activeTab === tab;
+          const label =
+            tab === 'SCORING' ? '⚡ DECK' : tab === 'SCORECARD' ? '📋 CARD' : '📊 ANALYST';
           return (
             <TouchableOpacity
               key={tab}
@@ -875,7 +922,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
                   { color: isActive ? COLORS.primary : COLORS.textTertiary },
                 ]}
               >
-                {tab}
+                {label}
               </Text>
             </TouchableOpacity>
           );
@@ -913,6 +960,7 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
                 onSwapStrikePress={handleSwapStrike}
                 onChangeBowlerPress={handleOpenMidOverBowlerChange}
                 onPenaltyPress={handlePenaltyRuns}
+                onEditLastPress={() => setShowEditLastModal(true)}
                 onEndInningsPress={handleEndInnings}
                 canUndo={currentInnings.deliveries.length > 0}
               />
@@ -1090,6 +1138,50 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
             </View>
           )}
 
+          {/* Visual Partnership Bars */}
+          <View style={styles.cardSection}>
+            <Text style={styles.cardSectionTitle}>PARTNERSHIP BREAKDOWN</Text>
+            {[
+              currentInnings.currentPartnership,
+              ...currentInnings.completedPartnerships.slice().reverse(),
+            ]
+              .filter(Boolean)
+              .map((p, idx) => {
+                const denom = Math.max(1, p.batter1Runs + p.batter2Runs);
+                const p1Share = Math.round((p.batter1Runs / denom) * 100);
+                const p2Share = 100 - p1Share;
+                return (
+                  <View key={`part_${idx}`} style={styles.partnershipRow}>
+                    <View style={styles.partnershipTop}>
+                      <Text style={styles.partnershipName}>
+                        {p.batter1Name} ({p.batter1Runs})
+                      </Text>
+                      <Text style={styles.partnershipTotal}>
+                        {p.totalRuns} ({p.balls}b){p.isCurrent ? ' ★' : ''}
+                      </Text>
+                      <Text style={styles.partnershipName}>
+                        ({p.batter2Runs}) {p.batter2Name}
+                      </Text>
+                    </View>
+                    <View style={styles.partnershipBarTrack}>
+                      <View
+                        style={[
+                          styles.partnershipBarLeft,
+                          { width: `${p1Share}%`, backgroundColor: COLORS.primary },
+                        ]}
+                      />
+                      <View
+                        style={[
+                          styles.partnershipBarRight,
+                          { width: `${p2Share}%`, backgroundColor: COLORS.secondary },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+          </View>
+
           <TouchableOpacity
             style={styles.viewFullScorecardBtn}
             onPress={() => onOpenDetailedScorecard(match)}
@@ -1166,6 +1258,75 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
               </View>
             </ScrollView>
           </View>
+
+          {/* Cumulative Score Worm (Innings 1 vs Innings 2 Comparison) */}
+          {match.innings.length >= 2 && match.innings[0] && (
+            <View
+              style={[
+                styles.cardSection,
+                { backgroundColor: COLORS.card, borderColor: COLORS.cardBorder },
+              ]}
+            >
+              <Text style={[styles.cardSectionTitle, { color: COLORS.primary }]}>
+                SCORE WORM — INNINGS COMPARISON
+              </Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                <View style={styles.manhattanContainer}>
+                  {(() => {
+                    const innA = match.innings[0];
+                    const innB = currentInnings.id === innA.id ? match.innings[1] : currentInnings;
+                    const maxOverCount = Math.max(
+                      Math.ceil(innA.legalBalls / bpo),
+                      Math.ceil(innB.legalBalls / bpo),
+                      1
+                    );
+                    const maxRunsEnd = Math.max(innA.totalRuns, innB.totalRuns, 20);
+                    return Array.from({ length: maxOverCount }, (_, overIdx) => {
+                      const cumA = innA.deliveries
+                        .filter((d) => d.overNumber <= overIdx)
+                        .reduce((s, d) => s + d.runsBatter + d.runsExtras, 0);
+                      const cumB = innB.deliveries
+                        .filter((d) => d.overNumber <= overIdx)
+                        .reduce((s, d) => s + d.runsBatter + d.runsExtras, 0);
+                      const hasA = overIdx * bpo < innA.legalBalls || innA.deliveries.some((d) => d.overNumber === overIdx);
+                      const hasB = overIdx * bpo < innB.legalBalls || innB.deliveries.some((d) => d.overNumber === overIdx);
+                      return (
+                        <View key={`worm_${overIdx}`} style={styles.manhattanCol}>
+                          <View style={styles.wormBarsPair}>
+                            {hasA && (
+                              <View
+                                style={[
+                                  styles.wormBar,
+                                  {
+                                    height: Math.max(6, Math.round((cumA / maxRunsEnd) * 84)),
+                                    backgroundColor: match.team1.color || COLORS.secondary,
+                                  },
+                                ]}
+                              />
+                            )}
+                            {hasB && (
+                              <View
+                                style={[
+                                  styles.wormBar,
+                                  {
+                                    height: Math.max(6, Math.round((cumB / maxRunsEnd) * 84)),
+                                    backgroundColor: COLORS.primary,
+                                  },
+                                ]}
+                              />
+                            )}
+                          </View>
+                          <Text style={[styles.manhattanOverLabel, { color: COLORS.textTertiary }]}>
+                            {overIdx + 1}
+                          </Text>
+                        </View>
+                      );
+                    });
+                  })()}
+                </View>
+              </ScrollView>
+            </View>
+          )}
 
           <Text style={[styles.cardSectionTitle, { color: COLORS.primary, marginHorizontal: SPACING.md, marginTop: SPACING.md }]}>
             {match.format === '100BALL' ? 'SET-BY-SET BREAKDOWN' : 'OVER-BY-OVER BREAKDOWN'}
@@ -1425,6 +1586,55 @@ export const LiveScoringScreen: React.FC<LiveScoringScreenProps> = ({
                 <Text style={styles.viewResultBtnText}>APPLY DLS</Text>
               </TouchableOpacity>
             </View>
+          </View>
+        </View>
+      </Modal>
+
+      {/* Edit Last Delivery Quick-Correct Modal */}
+      <Modal
+        visible={showEditLastModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setShowEditLastModal(false)}
+      >
+        <View style={styles.extraModalOverlay}>
+          <View style={styles.extraModalCard}>
+            <Text style={styles.extraModalTitle}>✎ CORRECT LAST DELIVERY</Text>
+            <Text style={styles.extraModalSub}>
+              {currentInnings.deliveries.length > 0
+                ? `Current: ${currentInnings.deliveries[currentInnings.deliveries.length - 1].commentary}`
+                : 'No delivery recorded yet.'}
+            </Text>
+
+            <View style={styles.extraOptionsGrid}>
+              {[
+                { label: 'Dot (0)', runs: 0, type: 'NONE' as ExtraType, extra: 0 },
+                { label: '1 Run', runs: 1, type: 'NONE' as ExtraType, extra: 0 },
+                { label: '2 Runs', runs: 2, type: 'NONE' as ExtraType, extra: 0 },
+                { label: '3 Runs', runs: 3, type: 'NONE' as ExtraType, extra: 0 },
+                { label: '4 (FOUR)', runs: 4, type: 'NONE' as ExtraType, extra: 0 },
+                { label: '6 (SIX)', runs: 6, type: 'NONE' as ExtraType, extra: 0 },
+                { label: 'Wide (1)', runs: 0, type: 'WIDE' as ExtraType, extra: 0 },
+                { label: 'No Ball (1)', runs: 0, type: 'NO_BALL' as ExtraType, extra: 0 },
+                { label: '1 Bye', runs: 0, type: 'BYE' as ExtraType, extra: 1 },
+                { label: '1 Leg-Bye', runs: 0, type: 'LEG_BYE' as ExtraType, extra: 1 },
+              ].map((opt) => (
+                <TouchableOpacity
+                  key={opt.label}
+                  style={styles.extraOptionBtn}
+                  onPress={() => handleReplaceLastDelivery(opt.runs, opt.type, opt.extra)}
+                >
+                  <Text style={styles.extraOptionText}>{opt.label}</Text>
+                </TouchableOpacity>
+              ))}
+            </View>
+
+            <TouchableOpacity
+              style={styles.extraCancelBtn}
+              onPress={() => setShowEditLastModal(false)}
+            >
+              <Text style={styles.extraCancelText}>CLOSE</Text>
+            </TouchableOpacity>
           </View>
         </View>
       </Modal>
@@ -1863,5 +2073,49 @@ const createStyles = (COLORS: ThemeColors) =>
     fontSize: 9,
     fontWeight: '700',
     marginTop: 4,
+  },
+  partnershipRow: {
+    marginBottom: 10,
+  },
+  partnershipTop: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 4,
+  },
+  partnershipName: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: COLORS.textSecondary,
+    flex: 1,
+  },
+  partnershipTotal: {
+    fontSize: 12,
+    fontWeight: '900',
+    color: COLORS.textPrimary,
+    marginHorizontal: 6,
+  },
+  partnershipBarTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: COLORS.surface,
+    flexDirection: 'row',
+    overflow: 'hidden',
+  },
+  partnershipBarLeft: {
+    height: '100%',
+  },
+  partnershipBarRight: {
+    height: '100%',
+  },
+  wormBarsPair: {
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    gap: 2,
+  },
+  wormBar: {
+    width: 7,
+    borderTopLeftRadius: 3,
+    borderTopRightRadius: 3,
   },
 });

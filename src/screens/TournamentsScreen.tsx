@@ -17,6 +17,7 @@ import { MatchCard } from '../components/MatchCard';
 import { Tournament, Match, MatchFormat, PointsTableRow, Team } from '../types';
 import { DatabaseService } from '../database/database';
 import { StatsService } from '../services/statsService';
+import { TelemetryService } from '../services/telemetryService';
 import { confirmAction, showMessage } from '../utils/alerts';
 
 interface TournamentsScreenProps {
@@ -46,11 +47,10 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
 
   const [savedTournaments, setSavedTournaments] = useState<Tournament[]>([]);
   const [selectedTournamentId, setSelectedTournamentId] = useState<string>('__ALL__');
-  const [activeTab, setActiveTab] = useState<'TABLE' | 'STATS' | 'MATCHES'>('TABLE');
+  const [activeTab, setActiveTab] = useState<'TABLE' | 'STATS' | 'RECORDS' | 'MATCHES'>('TABLE');
   const [matches, setMatches] = useState<Match[]>([]);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Create Tournament Modal
   const [showCreateModal, setShowCreateModal] = useState(false);
   const [newTourName, setNewTourName] = useState('');
   const [newTourSeason, setNewTourSeason] = useState('2026');
@@ -75,7 +75,6 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
     setRefreshing(false);
   };
 
-  // Combine saved tournaments + tournament names discovered in matches cleanly without duplicates
   const tournamentScopes = useMemo<Tournament[]>(() => {
     const byName = new Map<string, Tournament>();
     savedTournaments.forEach((t) => {
@@ -108,7 +107,6 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
   const activeTournament =
     tournamentScopes.find((t) => t.id === selectedTournamentId) || ALL_SERIES_OPTION;
 
-  // Strictly filter matches to the chosen tournament scope
   const scopedMatches = useMemo(() => {
     if (activeTournament.id === '__ALL__') return matches;
     const targetName = activeTournament.name.trim().toLowerCase();
@@ -119,7 +117,6 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
     );
   }, [matches, activeTournament]);
 
-  // Extract only teams participating in the selected scope
   const scopedTeams = useMemo(() => {
     const map = new Map<string, Team>();
     scopedMatches.forEach((m) => {
@@ -141,6 +138,11 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
 
   const topBowlers = useMemo(
     () => StatsService.getTopWicketTakers(scopedMatches),
+    [scopedMatches]
+  );
+
+  const records = useMemo(
+    () => TelemetryService.getSeriesRecords(scopedMatches),
     [scopedMatches]
   );
 
@@ -196,7 +198,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
   return (
     <View style={styles.container}>
       <Header
-        title="TOURNAMENTS & STATS"
+        title="PULSE"
         subtitle={activeTournament.name}
         rightAction={{
           icon: 'add-circle-outline',
@@ -204,7 +206,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
         }}
       />
 
-      {/* Tournament / Series Selector Ribbon */}
+      {/* Series Selector Ribbon */}
       <View style={styles.selectorWrapper}>
         <ScrollView
           horizontal
@@ -228,18 +230,25 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
         </ScrollView>
       </View>
 
-      {/* Sub-Navigation Tabs */}
+      {/* 4 Pro Analytics Tabs */}
       <View style={styles.tabBar}>
-        {(['TABLE', 'STATS', 'MATCHES'] as const).map((tab) => {
-          const isActive = activeTab === tab;
+        {(
+          [
+            { id: 'TABLE', label: 'STANDINGS' },
+            { id: 'STATS', label: 'LEADERS' },
+            { id: 'RECORDS', label: 'RECORDS' },
+            { id: 'MATCHES', label: 'FIXTURES' },
+          ] as const
+        ).map((tab) => {
+          const isActive = activeTab === tab.id;
           return (
             <TouchableOpacity
-              key={tab}
+              key={tab.id}
               style={[styles.tabItem, isActive && styles.tabItemActive]}
-              onPress={() => setActiveTab(tab)}
+              onPress={() => setActiveTab(tab.id)}
             >
               <Text style={[styles.tabItemText, isActive && styles.tabItemTextActive]}>
-                {tab === 'TABLE' ? 'STANDINGS' : tab === 'STATS' ? 'LEADERS' : 'FIXTURES'}
+                {tab.label}
               </Text>
             </TouchableOpacity>
           );
@@ -250,14 +259,10 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
         style={styles.content}
         showsVerticalScrollIndicator={false}
         refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={handleRefresh}
-            tintColor={theme.primary}
-          />
+          <RefreshControl refreshing={refreshing} onRefresh={handleRefresh} tintColor={theme.primary} />
         }
       >
-        {/* Crisp Overview Strip (eliminates uncertainty about scope) */}
+        {/* Crisp Overview Card */}
         <View style={[styles.overviewCard, SHADOWS.card]}>
           <View style={styles.overviewHeaderRow}>
             <View style={{ flex: 1 }}>
@@ -292,7 +297,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
           </View>
         </View>
 
-        {/* STANDINGS (POINTS TABLE) TAB */}
+        {/* STANDINGS */}
         {activeTab === 'TABLE' && (
           <View style={styles.card}>
             {pointsTable.length === 0 ? (
@@ -355,7 +360,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
           </View>
         )}
 
-        {/* LEADERS TAB */}
+        {/* LEADERS */}
         {activeTab === 'STATS' && (
           <View style={{ gap: SPACING.md }}>
             <View style={styles.card}>
@@ -422,7 +427,76 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
           </View>
         )}
 
-        {/* FIXTURES TAB */}
+        {/* RECORDS (HALL OF FAME) */}
+        {activeTab === 'RECORDS' && (
+          <View style={styles.recordsGrid}>
+            <View style={styles.recordCard}>
+              <Text style={styles.recordOverline}>🔥 HIGHEST TEAM TOTAL</Text>
+              {records.highestTotal ? (
+                <>
+                  <Text style={styles.recordValue}>{records.highestTotal.score}</Text>
+                  <Text style={styles.recordPlayer}>{records.highestTotal.teamName}</Text>
+                  <Text style={styles.recordSub}>{records.highestTotal.matchTitle}</Text>
+                </>
+              ) : (
+                <Text style={styles.emptyCardNote}>No innings recorded yet</Text>
+              )}
+            </View>
+
+            <View style={styles.recordCard}>
+              <Text style={styles.recordOverline}>⚡ BEST INDIVIDUAL KNOCK</Text>
+              {records.bestKnock ? (
+                <>
+                  <Text style={styles.recordValue}>
+                    {records.bestKnock.runs}{' '}
+                    <Text style={{ fontSize: 13 }}>({records.bestKnock.balls}b)</Text>
+                  </Text>
+                  <Text style={styles.recordPlayer}>
+                    {records.bestKnock.playerName} • {records.bestKnock.teamName}
+                  </Text>
+                </>
+              ) : (
+                <Text style={styles.emptyCardNote}>No batting stats yet</Text>
+              )}
+            </View>
+
+            <View style={styles.recordCard}>
+              <Text style={styles.recordOverline}>🎯 BEST BOWLING FIGURES</Text>
+              {records.bestBowling ? (
+                <>
+                  <Text style={[styles.recordValue, { color: theme.wicketRed }]}>
+                    {records.bestBowling.figures}
+                  </Text>
+                  <Text style={styles.recordPlayer}>
+                    {records.bestBowling.playerName} • {records.bestBowling.teamName}
+                  </Text>
+                  <Text style={styles.recordSub}>Economy: {records.bestBowling.economy}</Text>
+                </>
+              ) : (
+                <Text style={styles.emptyCardNote}>No bowling spells yet</Text>
+              )}
+            </View>
+
+            <View style={styles.recordCard}>
+              <Text style={styles.recordOverline}>💥 MOST SIXES IN AN INNINGS</Text>
+              {records.mostSixesKnock ? (
+                <>
+                  <Text style={[styles.recordValue, { color: theme.gold }]}>
+                    {records.mostSixesKnock.sixes} SIXES
+                  </Text>
+                  <Text style={styles.recordPlayer}>
+                    {records.mostSixesKnock.playerName} • {records.mostSixesKnock.teamName}
+                  </Text>
+                  <Text style={styles.recordSub}>{records.mostSixesKnock.runs} runs total</Text>
+                </>
+              ) : (
+                <Text style={styles.emptyCardNote}>No sixes hit yet</Text>
+              )}
+            </View>
+          </View>
+        )}
+
+        {/* FIXTURES */}
         {activeTab === 'MATCHES' && (
           <View>
             {scopedMatches.length === 0 ? (
@@ -443,7 +517,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
           </View>
         )}
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: 96 }} />
       </ScrollView>
 
       {/* Create Tournament Modal */}
@@ -489,12 +563,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
                         style={[styles.formatOptPill, active && styles.formatOptPillActive]}
                         onPress={() => setNewTourFormat(fmt)}
                       >
-                        <Text
-                          style={[
-                            styles.formatOptText,
-                            active && styles.formatOptTextActive,
-                          ]}
-                        >
+                        <Text style={[styles.formatOptText, active && styles.formatOptTextActive]}>
                           {fmt === '100BALL' ? '100-BALL' : fmt}
                         </Text>
                       </TouchableOpacity>
@@ -524,10 +593,7 @@ export const TournamentsScreen: React.FC<TournamentsScreenProps> = ({
 
 const createStyles = (COLORS: ThemeColors) =>
   StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: COLORS.background,
-    },
+    container: { flex: 1, backgroundColor: COLORS.background },
     selectorWrapper: {
       backgroundColor: COLORS.surface,
       borderBottomWidth: 1,
@@ -547,18 +613,9 @@ const createStyles = (COLORS: ThemeColors) =>
       borderWidth: 1,
       borderColor: COLORS.cardBorder,
     },
-    tourPillActive: {
-      backgroundColor: COLORS.primary,
-      borderColor: COLORS.primary,
-    },
-    tourPillText: {
-      fontSize: 12,
-      fontWeight: '800',
-      color: COLORS.textSecondary,
-    },
-    tourPillTextActive: {
-      color: COLORS.textInverse,
-    },
+    tourPillActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+    tourPillText: { fontSize: 12, fontWeight: '800', color: COLORS.textSecondary },
+    tourPillTextActive: { color: COLORS.textInverse },
     tabBar: {
       flexDirection: 'row',
       backgroundColor: COLORS.card,
@@ -572,22 +629,10 @@ const createStyles = (COLORS: ThemeColors) =>
       borderBottomWidth: 2,
       borderBottomColor: 'transparent',
     },
-    tabItemActive: {
-      borderBottomColor: COLORS.primary,
-    },
-    tabItemText: {
-      fontSize: 11,
-      fontWeight: '900',
-      color: COLORS.textTertiary,
-      letterSpacing: 1,
-    },
-    tabItemTextActive: {
-      color: COLORS.primary,
-    },
-    content: {
-      flex: 1,
-      padding: SPACING.md,
-    },
+    tabItemActive: { borderBottomColor: COLORS.primary },
+    tabItemText: { fontSize: 10, fontWeight: '900', color: COLORS.textTertiary, letterSpacing: 0.8 },
+    tabItemTextActive: { color: COLORS.primary },
+    content: { flex: 1, padding: SPACING.md },
     overviewCard: {
       backgroundColor: COLORS.card,
       borderRadius: RADIUS.lg,
@@ -596,31 +641,11 @@ const createStyles = (COLORS: ThemeColors) =>
       borderWidth: 1,
       borderColor: COLORS.cardBorder,
     },
-    overviewHeaderRow: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      marginBottom: SPACING.sm,
-    },
-    overviewTitle: {
-      fontSize: 15,
-      fontWeight: '900',
-      color: COLORS.textPrimary,
-    },
-    overviewSub: {
-      fontSize: 11,
-      fontWeight: '700',
-      color: COLORS.textTertiary,
-      marginTop: 2,
-    },
-    deleteTourBtn: {
-      padding: 6,
-      borderRadius: RADIUS.sm,
-      backgroundColor: COLORS.surface,
-    },
-    overviewStatsRow: {
-      flexDirection: 'row',
-      gap: 8,
-    },
+    overviewHeaderRow: { flexDirection: 'row', alignItems: 'center', marginBottom: SPACING.sm },
+    overviewTitle: { fontSize: 15, fontWeight: '900', color: COLORS.textPrimary },
+    overviewSub: { fontSize: 11, fontWeight: '700', color: COLORS.textTertiary, marginTop: 2 },
+    deleteTourBtn: { padding: 6, borderRadius: RADIUS.sm, backgroundColor: COLORS.surface },
+    overviewStatsRow: { flexDirection: 'row', gap: 8 },
     overviewStatBox: {
       flex: 1,
       backgroundColor: COLORS.surface,
@@ -630,11 +655,7 @@ const createStyles = (COLORS: ThemeColors) =>
       borderWidth: 1,
       borderColor: COLORS.cardBorder,
     },
-    overviewStatNum: {
-      fontSize: 16,
-      fontWeight: '900',
-      color: COLORS.primary,
-    },
+    overviewStatNum: { fontSize: 16, fontWeight: '900', color: COLORS.primary },
     overviewStatLabel: {
       fontSize: 9,
       fontWeight: '800',
@@ -649,27 +670,10 @@ const createStyles = (COLORS: ThemeColors) =>
       borderWidth: 1,
       borderColor: COLORS.cardBorder,
     },
-    emptyBlock: {
-      alignItems: 'center',
-      paddingVertical: SPACING.lg,
-      paddingHorizontal: SPACING.md,
-    },
-    emptyIcon: {
-      fontSize: 34,
-      marginBottom: 8,
-    },
-    emptyTitle: {
-      fontSize: 15,
-      fontWeight: '900',
-      color: COLORS.textPrimary,
-    },
-    emptySub: {
-      fontSize: 12,
-      color: COLORS.textSecondary,
-      textAlign: 'center',
-      marginTop: 6,
-      lineHeight: 18,
-    },
+    emptyBlock: { alignItems: 'center', paddingVertical: SPACING.lg, paddingHorizontal: SPACING.md },
+    emptyIcon: { fontSize: 34, marginBottom: 8 },
+    emptyTitle: { fontSize: 15, fontWeight: '900', color: COLORS.textPrimary },
+    emptySub: { fontSize: 12, color: COLORS.textSecondary, textAlign: 'center', marginTop: 6, lineHeight: 18 },
     emptyCardNote: {
       fontSize: 12,
       color: COLORS.textTertiary,
@@ -683,16 +687,8 @@ const createStyles = (COLORS: ThemeColors) =>
       paddingBottom: 8,
       marginBottom: 4,
     },
-    th: {
-      flex: 0.8,
-      fontSize: 10,
-      fontWeight: '900',
-      color: COLORS.textTertiary,
-      textAlign: 'center',
-    },
-    ptsHeader: {
-      color: COLORS.primary,
-    },
+    th: { flex: 0.8, fontSize: 10, fontWeight: '900', color: COLORS.textTertiary, textAlign: 'center' },
+    ptsHeader: { color: COLORS.primary },
     tableRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -700,57 +696,16 @@ const createStyles = (COLORS: ThemeColors) =>
       borderBottomWidth: 1,
       borderBottomColor: COLORS.cardBorder,
     },
-    playoffCutBorder: {
-      borderBottomWidth: 2,
-      borderBottomColor: COLORS.primary,
-    },
-    teamCol: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      gap: 6,
-    },
-    rankNum: {
-      width: 14,
-      fontSize: 11,
-      fontWeight: '800',
-      color: COLORS.textTertiary,
-    },
-    teamDot: {
-      width: 8,
-      height: 8,
-      borderRadius: 4,
-    },
-    teamName: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: COLORS.textPrimary,
-    },
-    td: {
-      flex: 0.8,
-      fontSize: 12,
-      color: COLORS.textSecondary,
-      textAlign: 'center',
-      fontVariant: ['tabular-nums'],
-    },
-    ptsCell: {
-      fontWeight: '900',
-      color: COLORS.primary,
-      fontSize: 13,
-    },
-    nrrCell: {
-      fontSize: 11,
-      color: COLORS.textPrimary,
-      fontWeight: '600',
-    },
-    tableLegend: {
-      marginTop: SPACING.sm,
-      paddingTop: 6,
-    },
-    legendText: {
-      fontSize: 10,
-      color: COLORS.textTertiary,
-      textAlign: 'center',
-    },
+    playoffCutBorder: { borderBottomWidth: 2, borderBottomColor: COLORS.primary },
+    teamCol: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    rankNum: { width: 14, fontSize: 11, fontWeight: '800', color: COLORS.textTertiary },
+    teamDot: { width: 8, height: 8, borderRadius: 4 },
+    teamName: { fontSize: 13, fontWeight: '800', color: COLORS.textPrimary },
+    td: { flex: 0.8, fontSize: 12, color: COLORS.textSecondary, textAlign: 'center', fontVariant: ['tabular-nums'] },
+    ptsCell: { fontWeight: '900', color: COLORS.primary, fontSize: 13 },
+    nrrCell: { fontSize: 11, color: COLORS.textPrimary, fontWeight: '600' },
+    tableLegend: { marginTop: SPACING.sm, paddingTop: 6 },
+    legendText: { fontSize: 10, color: COLORS.textTertiary, textAlign: 'center' },
     capHeader: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -760,21 +715,9 @@ const createStyles = (COLORS: ThemeColors) =>
       borderBottomWidth: 1,
       borderBottomColor: COLORS.cardBorder,
     },
-    capEmoji: {
-      fontSize: 16,
-    },
-    orangeCapTitle: {
-      fontSize: 12,
-      fontWeight: '900',
-      color: COLORS.extraOrange,
-      letterSpacing: 1,
-    },
-    purpleCapTitle: {
-      fontSize: 12,
-      fontWeight: '900',
-      color: COLORS.purple,
-      letterSpacing: 1,
-    },
+    capEmoji: { fontSize: 16 },
+    orangeCapTitle: { fontSize: 12, fontWeight: '900', color: COLORS.extraOrange, letterSpacing: 1 },
+    purpleCapTitle: { fontSize: 12, fontWeight: '900', color: COLORS.purple, letterSpacing: 1 },
     leaderRow: {
       flexDirection: 'row',
       alignItems: 'center',
@@ -782,48 +725,27 @@ const createStyles = (COLORS: ThemeColors) =>
       borderBottomWidth: 1,
       borderBottomColor: COLORS.cardBorder,
     },
-    leaderRank: {
-      width: 24,
-      fontSize: 13,
-      fontWeight: '900',
-      color: COLORS.textTertiary,
+    leaderRank: { width: 24, fontSize: 13, fontWeight: '900', color: COLORS.textTertiary },
+    leaderInfo: { flex: 1 },
+    leaderName: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary },
+    leaderTeam: { fontSize: 11, color: COLORS.textTertiary, marginTop: 2 },
+    leaderStatsBox: { alignItems: 'flex-end' },
+    leaderStatRuns: { fontSize: 16, fontWeight: '900', color: COLORS.extraOrange },
+    leaderStatWickets: { fontSize: 16, fontWeight: '900', color: COLORS.purple },
+    leaderStatSub: { fontSize: 10, color: COLORS.textTertiary },
+    recordsGrid: { gap: SPACING.sm },
+    recordCard: {
+      backgroundColor: COLORS.card,
+      borderRadius: RADIUS.lg,
+      padding: SPACING.md,
+      borderWidth: 1,
+      borderColor: COLORS.cardBorder,
     },
-    leaderInfo: {
-      flex: 1,
-    },
-    leaderName: {
-      fontSize: 14,
-      fontWeight: '800',
-      color: COLORS.textPrimary,
-    },
-    leaderTeam: {
-      fontSize: 11,
-      color: COLORS.textTertiary,
-      marginTop: 2,
-    },
-    leaderStatsBox: {
-      alignItems: 'flex-end',
-    },
-    leaderStatRuns: {
-      fontSize: 16,
-      fontWeight: '900',
-      color: COLORS.extraOrange,
-    },
-    leaderStatWickets: {
-      fontSize: 16,
-      fontWeight: '900',
-      color: COLORS.purple,
-    },
-    leaderStatSub: {
-      fontSize: 10,
-      color: COLORS.textTertiary,
-    },
-    modalOverlay: {
-      flex: 1,
-      backgroundColor: 'rgba(0,0,0,0.8)',
-      justifyContent: 'center',
-      padding: SPACING.lg,
-    },
+    recordOverline: { fontSize: 10, fontWeight: '900', color: COLORS.textTertiary, letterSpacing: 1 },
+    recordValue: { fontSize: 22, fontWeight: '900', color: COLORS.primary, marginTop: 4 },
+    recordPlayer: { fontSize: 14, fontWeight: '800', color: COLORS.textPrimary, marginTop: 2 },
+    recordSub: { fontSize: 11, color: COLORS.textSecondary, marginTop: 2 },
+    modalOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.8)', justifyContent: 'center', padding: SPACING.lg },
     modalContent: {
       backgroundColor: COLORS.card,
       borderRadius: RADIUS.xl,
@@ -831,22 +753,9 @@ const createStyles = (COLORS: ThemeColors) =>
       borderWidth: 1,
       borderColor: COLORS.cardBorder,
     },
-    modalTitle: {
-      fontSize: 18,
-      fontWeight: '900',
-      color: COLORS.primary,
-      marginBottom: SPACING.md,
-      letterSpacing: 1,
-    },
-    inputGroup: {
-      marginBottom: SPACING.md,
-    },
-    inputLabel: {
-      fontSize: 12,
-      fontWeight: '700',
-      color: COLORS.textSecondary,
-      marginBottom: 6,
-    },
+    modalTitle: { fontSize: 18, fontWeight: '900', color: COLORS.primary, marginBottom: SPACING.md, letterSpacing: 1 },
+    inputGroup: { marginBottom: SPACING.md },
+    inputLabel: { fontSize: 12, fontWeight: '700', color: COLORS.textSecondary, marginBottom: 6 },
     modalInput: {
       backgroundColor: COLORS.surface,
       borderRadius: RADIUS.md,
@@ -857,11 +766,7 @@ const createStyles = (COLORS: ThemeColors) =>
       color: COLORS.textPrimary,
       fontSize: 14,
     },
-    formatGrid: {
-      flexDirection: 'row',
-      flexWrap: 'wrap',
-      gap: 8,
-    },
+    formatGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
     formatOptPill: {
       paddingHorizontal: 12,
       paddingVertical: 8,
@@ -870,24 +775,10 @@ const createStyles = (COLORS: ThemeColors) =>
       borderWidth: 1,
       borderColor: COLORS.cardBorder,
     },
-    formatOptPillActive: {
-      backgroundColor: COLORS.primary,
-      borderColor: COLORS.primary,
-    },
-    formatOptText: {
-      fontSize: 11,
-      fontWeight: '800',
-      color: COLORS.textSecondary,
-    },
-    formatOptTextActive: {
-      color: COLORS.textInverse,
-      fontWeight: '900',
-    },
-    modalBtnRow: {
-      flexDirection: 'row',
-      gap: 12,
-      marginTop: SPACING.md,
-    },
+    formatOptPillActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+    formatOptText: { fontSize: 11, fontWeight: '800', color: COLORS.textSecondary },
+    formatOptTextActive: { color: COLORS.textInverse, fontWeight: '900' },
+    modalBtnRow: { flexDirection: 'row', gap: 12, marginTop: SPACING.md },
     modalCancelBtn: {
       flex: 1,
       backgroundColor: COLORS.surface,
@@ -898,11 +789,7 @@ const createStyles = (COLORS: ThemeColors) =>
       borderWidth: 1,
       borderColor: COLORS.cardBorder,
     },
-    modalCancelBtnText: {
-      fontSize: 13,
-      fontWeight: '800',
-      color: COLORS.textSecondary,
-    },
+    modalCancelBtnText: { fontSize: 13, fontWeight: '800', color: COLORS.textSecondary },
     modalCreateBtn: {
       flex: 1,
       backgroundColor: COLORS.primary,
@@ -911,9 +798,5 @@ const createStyles = (COLORS: ThemeColors) =>
       alignItems: 'center',
       justifyContent: 'center',
     },
-    modalCreateBtnText: {
-      fontSize: 14,
-      fontWeight: '900',
-      color: COLORS.textInverse,
-    },
+    modalCreateBtnText: { fontSize: 14, fontWeight: '900', color: COLORS.textInverse },
   });

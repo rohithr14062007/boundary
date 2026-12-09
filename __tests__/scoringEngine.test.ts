@@ -2,6 +2,7 @@ import { CricketScoringEngine, BallInput } from '../src/scoring/scoringEngine';
 import { InningsState, MatchRules, Match } from '../src/types';
 import { StatsService } from '../src/services/statsService';
 import { ExportService } from '../src/services/exportService';
+import { TelemetryService } from '../src/services/telemetryService';
 import { DEMO_TEAMS, createSampleLiveMatch } from '../src/services/demoData';
 
 describe('CricketScoringEngine Unit Tests', () => {
@@ -645,5 +646,24 @@ describe('CricketScoringEngine Unit Tests', () => {
     expect(foundBowler?.wickets).toBe(topBowler.wickets);
     expect(foundBowler?.ballsBowled).toBe(topBowler.ballsBowled);
     expect(foundBowler?.matches).toBe(1);
+  });
+
+  test('TelemetryService Win Probability, Projected Scores, Career & Series Records', () => {
+    const m = createSampleLiveMatch();
+    const wp = TelemetryService.calculateWinProbability(m, m.innings[m.currentInningsIndex]);
+    expect(wp.team1Pct + wp.team2Pct).toBe(100);
+    expect(wp.team1Pct).toBeGreaterThan(0);
+    expect(wp.team2Pct).toBeGreaterThan(0);
+
+    const proj = TelemetryService.calculateProjectedScores(m.innings[0], 6);
+    expect(proj.at10).toBeGreaterThanOrEqual(proj.at8);
+
+    const career = TelemetryService.getCareerTelemetry([m]);
+    expect(career.totalMatches).toBe(1);
+    expect(career.totalRuns).toBeGreaterThan(0);
+
+    const records = TelemetryService.getSeriesRecords([m]);
+    expect(records.highestTotal).toBeDefined();
+    expect(records.bestKnock).toBeDefined();
   });
 });

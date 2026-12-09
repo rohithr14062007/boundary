@@ -13,6 +13,7 @@ interface ScoringKeypadProps {
   onSwapStrikePress?: () => void;
   onChangeBowlerPress?: () => void;
   onPenaltyPress?: () => void;
+  onEditLastPress?: () => void;
   onEndInningsPress?: () => void;
   canUndo: boolean;
 }
@@ -26,6 +27,7 @@ export const ScoringKeypad: React.FC<ScoringKeypadProps> = ({
   onSwapStrikePress,
   onChangeBowlerPress,
   onPenaltyPress,
+  onEditLastPress,
   onEndInningsPress,
   canUndo,
 }) => {
@@ -225,6 +227,20 @@ export const ScoringKeypad: React.FC<ScoringKeypadProps> = ({
           >
             <Text style={[styles.utilityBtnText, { color: COLORS.secondary }]}>
               +5 Pen
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        {onEditLastPress && canUndo && (
+          <TouchableOpacity
+            style={[
+              styles.utilityBtn,
+              { backgroundColor: COLORS.surface, borderColor: COLORS.primary },
+            ]}
+            onPress={onEditLastPress}
+          >
+            <Text style={[styles.utilityBtnText, { color: COLORS.primary }]}>
+              ✎ Edit Last
             </Text>
           </TouchableOpacity>
         )}
