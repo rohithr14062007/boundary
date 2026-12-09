@@ -3,6 +3,7 @@ node_modules/
 dist_web/
 .env
 .netlify/
+.vercel/
 npm-debug.*
 *.jks
 *.p8
